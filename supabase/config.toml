@@ -1,0 +1,8 @@
+# Minimal Supabase CLI config — only used to deploy Edge Functions.
+# The database itself is managed in the Supabase dashboard (schema.sql); there are no migrations here.
+project_id = "igamqvhcpcfuszqbrne"
+
+[functions.extract-recipe]
+# The function checks the user's session itself (auth.getUser + can_edit()),
+# which works with Supabase's newer publishable keys.
+verify_jwt = false

@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "deploy:function": "supabase functions deploy extract-recipe --project-ref igamqvhcpcfuszqbrne --no-verify-jwt --use-api"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.0",

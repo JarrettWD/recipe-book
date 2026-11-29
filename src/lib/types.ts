@@ -20,6 +20,8 @@ export interface Extraction {
   total_min: number | null;
   ingredients: Ingredient[];
   steps: Step[];
+  /** Tips, substitutions and serving ideas — saved to recipes.notes and shown in Family notes */
+  notes: string | null;
   suggested_chapter: string | null;
   tags: string[];
   serving_suggestions: string[];

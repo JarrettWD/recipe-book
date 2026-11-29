@@ -82,7 +82,10 @@ export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients
           <p className="mt-1 text-ink-soft italic">No notes yet — the first time we cook it, write down what we changed.</p>
         ) : (
           <ul className="mt-2 space-y-2">
-            {recipe.notes && <li>{recipe.notes}</li>}
+            {recipe.notes
+              ?.split(/\r?\n/)
+              .filter((line) => line.trim())
+              .map((line, i) => <li key={`r${i}`}>{line}</li>)}
             {notes.map((n) => <li key={n.id}>{n.body}</li>)}
           </ul>
         )}

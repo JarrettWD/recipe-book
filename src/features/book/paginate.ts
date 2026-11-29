@@ -63,7 +63,8 @@ export function allBlocks(r: BookRecipe): Block[] {
  * - Page 1 of a recipe: header + ingredients. Ingredients that don't fit continue on the next page.
  *   With ingColumns = 2 they fill the left column, then the right ("newspaper" order); when the rest
  *   all fits, the two columns are balanced to end at about the same height.
- * - The method always starts on a fresh page, followed by Family notes and the cook button.
+ * - The method starts on page 2 when the ingredients fit on page 1; otherwise it flows on beneath
+ *   the continued ingredients. Family notes and the cook button follow it.
  * - With ingColumns = 2 each recipe is laid out both ways and keeps whichever needs fewer
  *   spreads (two columns on a tie), so narrow wide-screens aren't punished by skinny columns.
  * - In "spread" mode every recipe uses an even number of pages (a blank page is added if needed),
@@ -177,8 +178,12 @@ export function paginate(
       }
     }
 
-    // Right side: method, notes, cook button — always starting on a fresh page
-    newPage();
+    // Method, notes, cook button. If the ingredients fit on the recipe's first page, the method
+    // starts on the next page (the classic ingredients-left / method-right spread). If they ran
+    // onto a continued page, the method follows straight on beneath them when there's room,
+    // like a real cookbook.
+    const firstStep: Block[] = r.steps.length ? [{ kind: "methodHeading", continued: false }, { kind: "step", i: 0 }] : [];
+    if (pages.length === 0 || !fits(...firstStep)) newPage();
     r.steps.forEach((_, i) => {
       const step: Block = { kind: "step", i };
       if (i === 0) {

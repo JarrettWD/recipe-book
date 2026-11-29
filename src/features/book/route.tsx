@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { supabase } from "../../lib/supabase";
-import { useLayout } from "../../lib/useMediaQuery";
+import { useLayout, useTwoColumnIngredients } from "../../lib/useMediaQuery";
 import type { BookRecipe, Chapter } from "../../lib/types";
 import { ChapterChips, ChapterEdgeTabs } from "./ChapterTabs";
 import { PaginatedBook, type PaginatedBookHandle } from "./PaginatedBook";
@@ -11,6 +11,7 @@ export function Component() {
   const { recipeId } = useParams();
   const navigate = useNavigate();
   const layout = useLayout();
+  const twoColumns = useTwoColumnIngredients();
   const [recipes, setRecipes] = useState<BookRecipe[] | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -113,12 +114,9 @@ export function Component() {
           mode={layout === "wide" ? "spread" : "single"}
           startRecipe={index}
           onRecipeChange={onPageChange}
+          twoColumnIngredients={twoColumns}
+          rail={layout === "wide" ? <ChapterEdgeTabs {...tabProps} /> : undefined}
         />
-        {layout === "wide" && (
-          <div className="flex shrink-0 items-center py-3 pr-1.5">
-            <ChapterEdgeTabs {...tabProps} />
-          </div>
-        )}
       </div>
     </div>
   );

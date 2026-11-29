@@ -90,7 +90,12 @@ export const FlipBook = forwardRef<FlipBookHandle, Props>(function FlipBook(
   }));
 
   return (
-    <div ref={hostRef} className="flipbook-host w-full" style={{ height: pageHeight }}>
+    // Exactly as wide as the book: page-flip sizes its box from this width, so extra width would make it taller.
+    <div
+      ref={hostRef}
+      className="flipbook-host mx-auto max-w-full"
+      style={{ width: mode === "spread" ? pageWidth * 2 : pageWidth, height: pageHeight }}
+    >
       {pageEls.map((el, i) => (i < pages.length ? createPortal(renderPage(i), el, `${gen}-${i}`) : null))}
     </div>
   );

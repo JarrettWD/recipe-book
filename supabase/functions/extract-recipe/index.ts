@@ -42,7 +42,7 @@ const RECIPE_SCHEMA = {
   additionalProperties: false,
   required: [
     "is_recipe", "title", "servings", "prep_min", "cook_min", "total_min",
-    "ingredients", "steps", "suggested_chapter", "tags", "serving_suggestions",
+    "ingredients", "steps", "notes", "suggested_chapter", "tags", "serving_suggestions",
   ],
   properties: {
     is_recipe: { type: "boolean" },
@@ -72,13 +72,16 @@ const RECIPE_SCHEMA = {
     suggested_chapter: nullableString,
     tags: { type: "array", items: { type: "string" } },
     serving_suggestions: { type: "array", items: { type: "string" } },
+    notes: nullableString,
   },
 } as const;
 
 const SYSTEM_PROMPT = `You turn recipe web pages into clean, structured entries for a family cookbook.
 
 Rules:
-- Ingredients: copy every quantity exactly as the source gives it — never convert, round or guess. Put the amount in "qty" as written (e.g. "1 1/2", "2-3", "200"), the unit in "unit" (null if none, e.g. for "2 eggs"), the food in "item", and any preparation such as "finely chopped" or "at room temperature" in "prep" (null if none). Keep the source's order. Leave out section headings; include every ingredient line.
+- Ingredients: copy every quantity exactly as the source gives it — never convert, round or guess. Put the amount in "qty" as written (e.g. "1 1/2", "2-3", "200"), the unit in "unit" (null if none, e.g. for "2 eggs"), the food in "item", and any preparation in "prep" (null if none). Keep the source's order. Leave out section headings.
+- Keep each ingredient line short, like a printed cookbook: amount + item + at most a few prep words. Good: "1 tsp kosher salt", "3 carrots, cut in 2.5 cm pieces", "2 cups red wine, bold and dry". Use one plain name for the item (e.g. "all-purpose flour", not "plain flour / all-purpose flour"). When the source gives the same amount in metric and imperial (e.g. "1.2 kg / 2.4 lb", "2.5 cm / 1 in"), keep only the metric one.
+- notes: put tips, substitutions and alternatives here instead of in ingredient lines (e.g. "Salt: with table salt use half; with flaky salt use 50% more." or "Wine: Cabernet Sauvignon, Burgundy or Merlot all work."). Serving accompaniments listed as ingredients (mashed potato, crusty bread for dunking) also go here, not in the ingredients. One short sentence per idea, each on its own line. null if there's nothing to add.
 - Method: rewrite every step in your own words. Keep the same order, meaning, temperatures, times and quantities, but do not copy the source's sentences. Write plainly and warmly, like a family member explaining it, one action or closely related group of actions per step. Number steps from 1.
 - timer_sec: when a step involves waiting a specific time (simmer, bake, rest, chill, marinate), give that time in seconds; for a range use the shorter end so the cook checks early. Otherwise null.
 - servings and minutes: whole numbers, or null if the page doesn't say.
@@ -377,6 +380,9 @@ Deno.serve(async (req) => {
         item: stripNoteRefs(i.item),
         prep: stripNoteRefs(i.prep) || null,
       }));
+    }
+    if (typeof out.notes === "string") {
+      out.notes = out.notes.split("\n").map((l) => stripNoteRefs(l)).filter(Boolean).join("\n") || null;
     }
     if (Array.isArray(out.steps)) {
       out.steps = (out.steps as { text: string; timer_sec: number | null }[]).map((s, i) => ({

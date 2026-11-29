@@ -71,6 +71,7 @@ export function Component() {
         ingredients: draft.ingredients.filter((i) => i.item.trim()),
         steps: draft.steps.filter((s) => s.text.trim()).map((s, i) => ({ ...s, n: i + 1 })),
         tags: draft.tags,
+        notes: draft.notes.trim() || null,
         created_by: profile.id,
       })
       .select("id")

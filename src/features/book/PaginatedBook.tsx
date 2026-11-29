@@ -13,6 +13,10 @@ interface Props {
   mode: "single" | "spread";
   startRecipe: number;
   onRecipeChange: (recipeIndex: number) => void;
+  /** Allow two ingredient columns (each recipe still keeps whichever layout needs fewer pages). */
+  twoColumnIngredients: boolean;
+  /** Spread mode: shown in a rail on the right (chapter tabs), with the page-turn buttons beneath. */
+  rail?: React.ReactNode;
 }
 
 const NAV_BTN =
@@ -33,7 +37,7 @@ function pageSize(w: number, h: number, mode: "single" | "spread") {
  * splits recipes into fixed pages (no scrolling, no shrinking), then hands them to page-flip.
  */
 export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function PaginatedBook(
-  { recipes, mode, startRecipe, onRecipeChange },
+  { recipes, mode, startRecipe, onRecipeChange, twoColumnIngredients, rail },
   ref,
 ) {
   const areaRef = useRef<HTMLDivElement>(null);
@@ -82,12 +86,11 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
       heights.set(el.dataset.k!, el.getBoundingClientRect().height);
     });
     const available = availRef.current.getBoundingClientRect().height - 2; // tiny safety margin
-    // Wide screens (two-page spread) show ingredients in two columns; tablet portrait keeps one.
-    const laid = paginate(recipes, (k) => heights.get(k) ?? 0, available, mode, mode === "spread" ? 2 : 1);
+    const laid = paginate(recipes, (k) => heights.get(k) ?? 0, available, mode, twoColumnIngredients ? 2 : 1);
     setPages(laid);
     const first = laid.findIndex((p) => p.recipeIndex === recipeRef.current);
     setPage(Math.max(0, first));
-  }, [recipes, size, mode, fontsReady]);
+  }, [recipes, size, mode, fontsReady, twoColumnIngredients]);
 
   const firstPageOf = useCallback(
     (ri: number) => Math.max(0, pages?.findIndex((p) => p.recipeIndex === ri) ?? 0),
@@ -133,10 +136,19 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
   const step = mode === "spread" ? 2 : 1;
   const count = pages?.length ?? 0;
 
+  const prevBtn = (
+    <button type="button" className={NAV_BTN} aria-label="Previous page" disabled={page === 0}
+      onClick={() => flipRef.current?.prev()}>‹</button>
+  );
+  const nextBtn = (
+    <button type="button" className={NAV_BTN} aria-label="Next page" disabled={page + step >= count}
+      onClick={() => flipRef.current?.next()}>›</button>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 items-center gap-1.5 px-1.5 py-3 sm:gap-2 sm:px-2">
-      <button type="button" className={NAV_BTN} aria-label="Previous page" disabled={page === 0}
-        onClick={() => flipRef.current?.prev()}>‹</button>
+      {/* Single page: arrows either side. Spread: arrows sit in the right rail to give the pages more width. */}
+      {mode === "single" && prevBtn}
 
       <div ref={areaRef} className="flex h-full min-w-0 flex-1 items-center">
         {pages && size && (
@@ -153,8 +165,17 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
         )}
       </div>
 
-      <button type="button" className={NAV_BTN} aria-label="Next page" disabled={page + step >= count}
-        onClick={() => flipRef.current?.next()}>›</button>
+      {mode === "single" ? (
+        nextBtn
+      ) : (
+        <div className="flex h-full w-40 shrink-0 flex-col justify-center gap-4">
+          {rail}
+          <div className="flex justify-center gap-3">
+            {prevBtn}
+            {nextBtn}
+          </div>
+        </div>
+      )}
 
       {/* Off-screen measuring page: same width, padding and fonts as the real pages */}
       {size && (
@@ -171,7 +192,7 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
               )),
             )}
             {/* Each ingredient again at column width (same grid as the real two-column layout) */}
-            {mode === "spread" && (
+            {twoColumnIngredients && (
               <div className={`grid ${INGREDIENT_GRID} items-start`}>
                 {recipes.flatMap((r, ri) =>
                   r.ingredients.map((_, i) => (

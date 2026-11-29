@@ -11,10 +11,26 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
-/** phone < 768px, tablet 768–1023px (single page), wide >= 1024px (two-page spread). */
+/** The two-page spread is only used when each page can be at least this wide. */
+export const MIN_SPREAD_PAGE_PX = 480;
+/** Width of everything beside the two pages in spread mode: chapter-tab rail (160) + nav/padding (~28). */
+export const SPREAD_CHROME_PX = 188;
+/** Smallest screen width that fits two 480 px pages: 2 × 480 + 188 = 1148 px. */
+export const SPREAD_MIN_SCREEN_PX = 2 * MIN_SPREAD_PAGE_PX + SPREAD_CHROME_PX;
+
+/**
+ * phone < 768px (scrolling pages)
+ * tablet 768px up to the spread width (one large page at a time)
+ * wide >= SPREAD_MIN_SCREEN_PX (two-page spread, every page at least 480px wide)
+ */
 export type Layout = "phone" | "tablet" | "wide";
 export function useLayout(): Layout {
   const isTablet = useMediaQuery("(min-width: 768px)");
-  const isWide = useMediaQuery("(min-width: 1024px)");
+  const isWide = useMediaQuery(`(min-width: ${SPREAD_MIN_SCREEN_PX}px)`);
   return isWide ? "wide" : isTablet ? "tablet" : "phone";
+}
+
+/** Ingredients may use two columns from 1024px wide (each recipe still keeps whichever layout is shorter). */
+export function useTwoColumnIngredients(): boolean {
+  return useMediaQuery("(min-width: 1024px)");
 }

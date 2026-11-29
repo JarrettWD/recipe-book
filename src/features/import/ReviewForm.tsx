@@ -10,6 +10,7 @@ export interface Draft {
   ingredients: Ingredient[];
   steps: Step[];
   tags: string[];
+  notes: string;
   chapter_id: string;
 }
 
@@ -35,6 +36,7 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
     ingredients: extraction.ingredients ?? [],
     steps: extraction.steps ?? [],
     tags: extraction.tags ?? [],
+    notes: extraction.notes ?? "",
     chapter_id: suggested?.id ?? "",
   });
   const [tagText, setTagText] = useState((extraction.tags ?? []).join(", "));
@@ -142,6 +144,13 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
             onClick={() => set("ingredients", [...d.ingredients, { qty: null, unit: null, item: "", prep: null }])}>
             + Add ingredient
           </button>
+        </section>
+
+        <section>
+          <label htmlFor="notes" className="text-2xl font-semibold font-display">Notes</label>
+          <p className="text-sm text-ink-soft">Tips, substitutions and serving ideas. One per line — they show in the Family notes box.</p>
+          <textarea id="notes" rows={4} className="field mt-2 min-h-28 leading-relaxed" value={d.notes}
+            onChange={(e) => set("notes", e.target.value)} />
         </section>
 
         <section>

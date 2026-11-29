@@ -24,7 +24,7 @@ export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients
         {chapter?.name ?? "Uncategorised"}
       </p>
 
-      <h2 className="mt-2 text-[2rem] leading-tight font-semibold text-balance sm:text-[2.5rem]">{recipe.title}</h2>
+      <h2 className="mt-2 text-[2rem] leading-tight font-semibold text-balance sm:text-[2.5rem] short:text-[2rem]">{recipe.title}</h2>
 
       {/* Meta strip */}
       <dl className="mt-5 grid grid-cols-4 divide-x divide-rule rounded-xl border border-rule bg-paper-deep/50 text-center">

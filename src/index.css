@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Short screens (under 600px tall, e.g. a phone held sideways). "not min-height" so 599.2px counts too. */
+@custom-variant short (@media not all and (min-height: 600px));
+
 @theme {
   --color-paper: #FBF6EC;
   --color-paper-deep: #F3EADA;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { supabase } from "../../lib/supabase";
-import { useLayout, useTwoColumnIngredients } from "../../lib/useMediaQuery";
+import { useLayout, useShortScreen, useTwoColumnIngredients } from "../../lib/useMediaQuery";
 import type { BookRecipe, Chapter } from "../../lib/types";
 import { ChapterChips, ChapterEdgeTabs } from "./ChapterTabs";
 import { PaginatedBook, type PaginatedBookHandle } from "./PaginatedBook";
@@ -12,6 +12,7 @@ export function Component() {
   const navigate = useNavigate();
   const layout = useLayout();
   const twoColumns = useTwoColumnIngredients();
+  const short = useShortScreen();
   const [recipes, setRecipes] = useState<BookRecipe[] | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -87,16 +88,33 @@ export function Component() {
 
   if (layout === "phone") {
     return (
-      <div className="flex h-full min-h-0 flex-1 flex-col">
+      // Short screens: nothing here has a fixed height — the page scrolls and the chips scroll away.
+      <div className="flex h-full min-h-0 flex-1 flex-col short:h-auto short:flex-none">
         <ChapterChips {...tabProps} />
-        <div className="relative min-h-0 flex-1">
-          <PhonePager ref={pagerRef} recipes={recipes} startIndex={index} onPageChange={onPageChange} />
+        <div className="relative min-h-0 flex-1 short:flex-none">
+          <PhonePager ref={pagerRef} recipes={recipes} startIndex={index} onPageChange={onPageChange} short={short} />
         </div>
-        <div className="sticky bottom-0 z-20 flex items-center gap-3 border-t border-rule bg-paper/95 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur">
+        {/* Short screens: a small floating flame button instead of the full-width bar */}
+        <div className="fixed right-[max(0.75rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 hidden items-center gap-2 short:flex">
+          <span className="rounded-full bg-paper/90 px-2 py-0.5 text-xs text-ink-soft shadow-sm" aria-live="polite">
+            {index + 1} / {recipes.length}
+          </span>
+          <Link
+            to={`/cook/${current.id}`}
+            aria-label="Start cooking"
+            title="Start cooking"
+            className="grid size-14 place-items-center rounded-full bg-cook text-paper shadow-lg hover:bg-[#a9512f]"
+          >
+            <svg aria-hidden viewBox="0 0 24 24" className="size-7" fill="currentColor">
+              <path d="M12.3 2.1c.5 2.6-.6 4.3-1.9 5.9-1.4 1.7-2.9 3.4-2.9 6.1a5.5 5.5 0 0 0 11 0c0-2.2-1-4.2-2.5-5.7.1 1.4-.3 2.7-1.3 3.4.3-2.8-.6-6.6-2.4-9.7Zm-.4 18a2.6 2.6 0 0 1-2.6-2.6c0-1.6 1.1-2.4 2-3.5.3 1 1 1.6 1.7 2 .8.5 1.5 1 1.5 1.9a2.6 2.6 0 0 1-2.6 2.2Z" />
+            </svg>
+          </Link>
+        </div>
+        <div className="sticky bottom-0 z-20 flex items-center gap-3 border-t border-rule bg-paper/95 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur short:hidden">
           <Link to={`/cook/${current.id}`} className="btn-cook flex-1">
             Start cooking
           </Link>
-          <span className="shrink-0 text-sm text-ink-soft" aria-live="polite">
+          <span className="shrink-0 text-sm text-ink-soft" aria-live={short ? "off" : "polite"}>
             {index + 1} / {recipes.length}
           </span>
         </div>

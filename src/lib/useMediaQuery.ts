@@ -36,6 +36,11 @@ export function useLayout(): Layout {
   return isWide ? "wide" : isTablet ? "tablet" : "phone";
 }
 
+/** True on screens shorter than 600px (same rule as the `short:` CSS variant). */
+export function useShortScreen(): boolean {
+  return !useMediaQuery(`(min-height: ${MIN_BOOK_HEIGHT_PX}px)`);
+}
+
 /** Ingredients may use two columns from 1024px wide (each recipe still keeps whichever layout is shorter). */
 export function useTwoColumnIngredients(): boolean {
   return useMediaQuery("(min-width: 1024px)");

@@ -22,7 +22,7 @@ export function AppShell() {
     }`;
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex h-svh flex-col">
       <header className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-1.5">
           <h1 className="mr-auto truncate font-display text-xl font-semibold text-accent sm:text-2xl">

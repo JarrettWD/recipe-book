@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BookRecipe } from "../../lib/types";
-import { FlipBook, type FlipBookHandle } from "./FlipBook";
+import { FlipBook, type BookSpec, type FlipBookHandle } from "./FlipBook";
 import { BlockView, INGREDIENT_GRID, IngredientRow, PaperPage } from "./PageBlocks";
 import { allBlocks, blockKey, colIngKey, paginate, type BookPage } from "./paginate";
 
@@ -46,15 +46,25 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
   const flipRef = useRef<FlipBookHandle>(null);
   const [area, setArea] = useState<{ w: number; h: number } | null>(null);
   const [fontsReady, setFontsReady] = useState(false);
-  const [pages, setPages] = useState<BookPage[] | null>(null);
+  // The laid-out pages and the page-flip spec. Both change only when a new layout is made.
+  const [layout, setLayout] = useState<{ pages: BookPage[]; book: BookSpec } | null>(null);
+  const pages = layout?.pages ?? null;
+  // Current page: state only drives the arrow buttons; the ref is what a rebuild reopens at.
   const [page, setPage] = useState(0);
+  const pageRef = useRef(0);
   const recipeRef = useRef(startRecipe);
+  const lastInputs = useRef<unknown[] | null>(null);
 
   // 1. Watch the space the book can use.
   useLayoutEffect(() => {
     const el = areaRef.current!;
     let t: number | undefined;
-    const measure = () => setArea({ w: el.clientWidth, h: el.clientHeight });
+    // Only a real change of size counts; an identical measurement keeps the same object (no re-layout).
+    const measure = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setArea((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }));
+    };
     measure();
     const ro = new ResizeObserver(() => {
       window.clearTimeout(t);
@@ -78,18 +88,38 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
 
   const size = useMemo(() => (area ? pageSize(area.w, area.h, mode) : null), [area, mode]);
 
-  // 3. Measure every block, then lay out pages.
+  // 3. Measure every block, then lay out pages — only when the recipes, page size, mode or
+  //    column rule actually change (StrictMode's dev double-run is skipped here too).
   useLayoutEffect(() => {
     if (!size || !fontsReady || !measureRef.current || !availRef.current) return;
+    const inputs = [recipes, size.pageW, size.pageH, mode, twoColumnIngredients];
+    if (lastInputs.current && inputs.every((v, i) => v === lastInputs.current![i])) return;
+    lastInputs.current = inputs;
+
     const heights = new Map<string, number>();
     measureRef.current.querySelectorAll<HTMLElement>("[data-k]").forEach((el) => {
       heights.set(el.dataset.k!, el.getBoundingClientRect().height);
     });
     const available = availRef.current.getBoundingClientRect().height - 2; // tiny safety margin
     const laid = paginate(recipes, (k) => heights.get(k) ?? 0, available, mode, twoColumnIngredients ? 2 : 1);
-    setPages(laid);
-    const first = laid.findIndex((p) => p.recipeIndex === recipeRef.current);
-    setPage(Math.max(0, first));
+
+    // Reopen where the reader was: same recipe, same page within it (or its last page).
+    const prev = layout?.pages[pageRef.current];
+    const ri = prev?.recipeIndex ?? recipeRef.current;
+    const recipePages = laid.map((p, i) => ({ p, i })).filter(({ p }) => p.recipeIndex === ri);
+    let start = recipePages.length
+      ? recipePages[Math.min(prev?.pageInRecipe ?? 0, recipePages.length - 1)].i
+      : 0;
+    if (mode === "spread") start -= start % 2; // a spread always opens on its left page
+
+    pageRef.current = start;
+    setPage(start);
+    setLayout({
+      pages: laid,
+      book: { pageCount: laid.length, pageWidth: size.pageW, pageHeight: size.pageH, mode, startPage: start },
+    });
+    // `layout` is read only to find the current page; it must not trigger a re-layout itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipes, size, mode, fontsReady, twoColumnIngredients]);
 
   const firstPageOf = useCallback(
@@ -99,6 +129,7 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
 
   const onFlip = useCallback(
     (p: number) => {
+      pageRef.current = p;
       setPage(p);
       const ri = pages?.[p]?.recipeIndex;
       if (ri != null && ri !== recipeRef.current) {
@@ -146,23 +177,14 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
   );
 
   return (
-    <div className="flex min-h-0 flex-1 items-center gap-1.5 px-1.5 py-3 sm:gap-2 sm:px-2">
+    // overflow-hidden: while a page curls, page-flip draws it past the book's edge. Clipping here stops
+    // that from adding scrollbars or changing the area's size (which used to rebuild the book mid-turn).
+    <div className="flex min-h-0 flex-1 items-center gap-1.5 overflow-hidden overscroll-none px-1.5 py-3 sm:gap-2 sm:px-2">
       {/* Single page: arrows either side. Spread: arrows sit in the right rail to give the pages more width. */}
       {mode === "single" && prevBtn}
 
       <div ref={areaRef} className="flex h-full min-w-0 flex-1 items-center">
-        {pages && size && (
-          <FlipBook
-            ref={flipRef}
-            pages={pages}
-            renderPage={renderPage}
-            pageWidth={size.pageW}
-            pageHeight={size.pageH}
-            mode={mode}
-            startPage={page}
-            onFlip={onFlip}
-          />
-        )}
+        {layout && <FlipBook ref={flipRef} book={layout.book} renderPage={renderPage} onFlip={onFlip} />}
       </div>
 
       {mode === "single" ? (

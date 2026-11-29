@@ -40,6 +40,7 @@ declare module "page-flip" {
     flipNext(corner?: "top" | "bottom"): void;
     flipPrev(corner?: "top" | "bottom"): void;
     getCurrentPageIndex(): number;
+    getSettings(): FlipSetting & { disableFlipByClick: boolean };
     getPageCount(): number;
     getOrientation(): "portrait" | "landscape";
     on(event: "flip" | "changeOrientation" | "changeState" | "init" | "update", cb: (e: WidgetEvent) => void): PageFlip;

@@ -22,18 +22,19 @@ export function AppShell() {
     }`;
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 border-b border-rule bg-paper/95 backdrop-blur pt-[env(safe-area-inset-top)]">
+    <div className="flex h-dvh flex-col">
+      <header className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-1.5">
           <h1 className="mr-auto truncate font-display text-xl font-semibold text-accent sm:text-2xl">
-            Family Recipe Book
+            <span className="sm:hidden">Recipe Book</span>
+            <span className="hidden sm:inline">Family Recipe Book</span>
           </h1>
           <nav className="flex items-center gap-1">
             <NavLink to="/book" className={tab}>Book</NavLink>
             <NavLink to="/import" className={tab}>Import</NavLink>
             <button
               type="button"
-              className="tap rounded-lg px-3 text-ink-soft hover:bg-paper-deep"
+              className="tap rounded-lg px-3 whitespace-nowrap text-ink-soft hover:bg-paper-deep"
               onClick={() => supabase.auth.signOut()}
               aria-label="Sign out"
             >
@@ -42,7 +43,7 @@ export function AppShell() {
           </nav>
         </div>
       </header>
-      <main className="flex min-h-0 flex-1 flex-col">
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <Outlet />
       </main>
     </div>

@@ -1,0 +1,100 @@
+import { Link } from "react-router";
+import type { BookRecipe } from "../../lib/types";
+import { ingredientLine, minutes } from "../../lib/format";
+
+interface Props {
+  recipe: BookRecipe;
+  pageNumber: number;
+  /** Phone pages hide the in-page cook button because a sticky one sits at the bottom of the screen. */
+  showCookButton: boolean;
+  /** Two ingredient columns only when the page is wide enough. */
+  wideIngredients?: boolean;
+}
+
+/** One recipe rendered as a "Display mode" book page. */
+export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients }: Props) {
+  const chapter = recipe.chapters;
+  const notes = recipe.family_notes ?? [];
+
+  return (
+    <article className="recipe-page relative flex min-h-full flex-col bg-paper px-5 pt-6 pb-8 sm:px-8 sm:pt-8">
+      {/* Chapter label */}
+      <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.18em] text-accent">
+        <span aria-hidden className="inline-block size-3 rounded-full" style={{ background: chapter?.colour ?? "#C9B48D" }} />
+        {chapter?.name ?? "Uncategorised"}
+      </p>
+
+      <h2 className="mt-2 text-[2rem] leading-tight font-semibold text-balance sm:text-[2.5rem]">{recipe.title}</h2>
+
+      {/* Meta strip */}
+      <dl className="mt-5 grid grid-cols-4 divide-x divide-rule rounded-xl border border-rule bg-paper-deep/50 text-center">
+        {[
+          ["Serves", recipe.servings ? String(recipe.servings) : "—"],
+          ["Prep", minutes(recipe.prep_min)],
+          ["Cook", minutes(recipe.cook_min)],
+          ["Total", minutes(recipe.total_min)],
+        ].map(([label, value]) => (
+          <div key={label} className="px-1 py-2.5">
+            <dt className="text-xs font-semibold uppercase tracking-wider text-ink-soft">{label}</dt>
+            <dd className="mt-0.5 font-display text-lg leading-snug font-semibold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {/* Ingredients */}
+      <section className="mt-7">
+        <h3 className="border-b-2 border-accent pb-1 text-2xl font-semibold">Ingredients</h3>
+        <ul className={`mt-3 gap-x-8 ${wideIngredients ? "md:columns-2" : ""}`}>
+          {recipe.ingredients.map((ing, i) => {
+            const { amount, item, prep } = ingredientLine(ing);
+            return (
+              <li key={i} className="flex break-inside-avoid gap-3 border-b border-dotted border-rule py-2">
+                <span className="w-24 shrink-0 font-semibold text-accent">{amount}</span>
+                <span>
+                  {item}
+                  {prep && <span className="text-ink-soft">, {prep}</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {/* Method */}
+      <section className="mt-7">
+        <h3 className="border-b-2 border-accent pb-1 text-2xl font-semibold">Method</h3>
+        <ol className="mt-3 space-y-4">
+          {recipe.steps.map((s) => (
+            <li key={s.n} className="flex gap-3">
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent font-display text-base font-semibold text-paper">
+                {s.n}
+              </span>
+              <p className="pt-0.5 leading-relaxed">{s.text}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* Family notes */}
+      <section className="mt-8 rounded-xl border-2 border-dashed border-cook/50 bg-[#FFF9EF] p-4">
+        <h3 className="font-display text-xl font-semibold text-cook">Family notes</h3>
+        {notes.length === 0 && !recipe.notes ? (
+          <p className="mt-1 text-ink-soft italic">No notes yet — the first time we cook it, write down what we changed.</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {recipe.notes && <li>{recipe.notes}</li>}
+            {notes.map((n) => <li key={n.id}>{n.body}</li>)}
+          </ul>
+        )}
+      </section>
+
+      {showCookButton && (
+        <Link to={`/cook/${recipe.id}`} className="btn-cook mt-6 self-start">
+          Start cooking
+        </Link>
+      )}
+
+      <p className="mt-auto pt-6 text-center font-display text-sm text-ink-soft">— {pageNumber} —</p>
+    </article>
+  );
+}

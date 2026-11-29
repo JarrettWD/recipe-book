@@ -10,8 +10,7 @@ const router = createBrowserRouter([
     Component: AppShell,
     children: [
       { index: true, element: <Navigate to="/book" replace /> },
-      { path: "book", lazy: () => import("./features/book/route") },
-      { path: "book/:recipeId", lazy: () => import("./features/book/route") },
+      { path: "book/:recipeId?", lazy: () => import("./features/book/route") },
       { path: "import", lazy: () => import("./features/import/route") },
       { path: "cook/:id", lazy: () => import("./features/cook/route") },
       { path: "*", element: <Navigate to="/book" replace /> },

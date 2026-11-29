@@ -1,0 +1,222 @@
+-- Family Recipe Book — Phase 1 schema (Supabase / Postgres)
+-- Run in Supabase: SQL Editor → New query → paste → Run.
+-- Includes tables for later phases now (cheap to add early), all protected by row-level security.
+
+create extension if not exists "pgcrypto";
+
+-- ───────────── Household & people ─────────────
+create table households (
+  id uuid primary key default gen_random_uuid(),
+  name text not null default 'The Deschamps Kitchen',
+  created_at timestamptz not null default now()
+);
+
+create table profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  household_id uuid not null references households(id) on delete cascade,
+  display_name text not null,
+  role text not null default 'kid' check (role in ('owner','editor','kid')),
+  avatar_url text,
+  created_at timestamptz not null default now()
+);
+
+-- Helper functions used by the policies
+create or replace function my_household() returns uuid
+language sql stable security definer set search_path = public as $$
+  select household_id from profiles where id = auth.uid()
+$$;
+
+create or replace function can_edit() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select role in ('owner','editor') from profiles where id = auth.uid()), false)
+$$;
+
+-- ───────────── Book structure ─────────────
+create table chapters (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  name text not null,
+  colour text not null default '#C9B48D',
+  sort_order int not null default 0
+);
+
+-- Shared with the food inventory app later
+create table ingredients_catalog (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  canonical_name text not null,
+  aliases text[] not null default '{}',
+  category text,
+  default_unit text,
+  unique (household_id, canonical_name)
+);
+
+create table recipes (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  chapter_id uuid references chapters(id) on delete set null,
+  parent_recipe_id uuid references recipes(id) on delete set null,  -- variations
+  variation_name text,                                               -- e.g. 'Slow cooker'
+  title text not null,
+  description text,
+  servings int,
+  prep_min int,
+  cook_min int,
+  total_min int,
+  ingredients jsonb not null default '[]',  -- [{qty, unit, item, prep, group, catalog_id, uncertain}]
+  steps jsonb not null default '[]',        -- [{n, text, timer_sec}]
+  notes text,
+  tags text[] not null default '{}',
+  hero_image_path text,
+  first_made_on date,
+  schema_version int not null default 1,
+  created_by uuid references profiles(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table recipe_sources (
+  id uuid primary key default gen_random_uuid(),
+  recipe_id uuid not null references recipes(id) on delete cascade,
+  kind text not null check (kind in ('url','photo','pdf')),
+  url text,
+  storage_path text,
+  page_range text,
+  raw_extraction jsonb,
+  confidence numeric,
+  created_at timestamptz not null default now()
+);
+
+create table recipe_versions (
+  id uuid primary key default gen_random_uuid(),
+  recipe_id uuid not null references recipes(id) on delete cascade,
+  version_n int not null,
+  snapshot jsonb not null,
+  changed_by uuid references profiles(id),
+  changed_at timestamptz not null default now(),
+  reason text,
+  unique (recipe_id, version_n)
+);
+
+create table family_notes (
+  id uuid primary key default gen_random_uuid(),
+  recipe_id uuid not null references recipes(id) on delete cascade,
+  author_id uuid references profiles(id),
+  body text not null,
+  timer_sec int,               -- optional timing a note can offer to cook mode
+  created_at timestamptz not null default now()
+);
+
+create table recipe_pairings (
+  id uuid primary key default gen_random_uuid(),
+  recipe_id uuid not null references recipes(id) on delete cascade,
+  paired_recipe_id uuid references recipes(id) on delete cascade,
+  label text,                  -- for a side not in the book yet
+  source text not null default 'family' check (source in ('family','suggested')),
+  status text not null default 'kept' check (status in ('kept','dismissed')),
+  added_by uuid references profiles(id),
+  check (paired_recipe_id is not null or label is not null)
+);
+
+-- ───────────── Family activity ─────────────
+create table ratings (
+  recipe_id uuid not null references recipes(id) on delete cascade,
+  user_id uuid not null references profiles(id) on delete cascade,
+  stars int not null check (stars between 1 and 5),
+  comment text,
+  updated_at timestamptz not null default now(),
+  primary key (recipe_id, user_id)
+);
+
+create table cook_log (
+  id uuid primary key default gen_random_uuid(),
+  recipe_id uuid not null references recipes(id) on delete cascade,
+  cooked_on date not null default current_date,
+  cooked_by uuid references profiles(id)
+);
+
+create table active_timers (
+  id uuid primary key default gen_random_uuid(),
+  recipe_id uuid not null references recipes(id) on delete cascade,
+  step_n int not null,
+  user_id uuid not null references profiles(id) on delete cascade,
+  ends_at timestamptz not null,
+  early_warning_min int,
+  push_subscription jsonb,
+  status text not null default 'running' check (status in ('running','fired','cancelled'))
+);
+
+-- Keep updated_at fresh and snapshot every edit into recipe_versions
+create or replace function recipes_before_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into recipe_versions (recipe_id, version_n, snapshot, changed_by)
+  values (old.id,
+          coalesce((select max(version_n) from recipe_versions where recipe_id = old.id), 0) + 1,
+          to_jsonb(old), auth.uid());
+  new.updated_at := now();
+  return new;
+end $$;
+
+create trigger trg_recipes_version before update on recipes
+for each row execute function recipes_before_update();
+
+-- ───────────── Row-level security ─────────────
+alter table households          enable row level security;
+alter table profiles            enable row level security;
+alter table chapters            enable row level security;
+alter table ingredients_catalog enable row level security;
+alter table recipes             enable row level security;
+alter table recipe_sources      enable row level security;
+alter table recipe_versions     enable row level security;
+alter table family_notes        enable row level security;
+alter table recipe_pairings     enable row level security;
+alter table ratings             enable row level security;
+alter table cook_log            enable row level security;
+alter table active_timers       enable row level security;
+
+create policy "own household" on households for select using (id = my_household());
+create policy "household profiles" on profiles for select using (household_id = my_household());
+
+-- Tables with household_id: everyone in the family reads; owner/editor write
+create policy "read" on chapters for select using (household_id = my_household());
+create policy "write" on chapters for all using (household_id = my_household() and can_edit()) with check (household_id = my_household() and can_edit());
+create policy "read" on ingredients_catalog for select using (household_id = my_household());
+create policy "write" on ingredients_catalog for all using (household_id = my_household() and can_edit()) with check (household_id = my_household() and can_edit());
+create policy "read" on recipes for select using (household_id = my_household());
+create policy "write" on recipes for all using (household_id = my_household() and can_edit()) with check (household_id = my_household() and can_edit());
+
+-- Child tables: access follows the parent recipe
+create policy "read" on recipe_sources for select using (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "write" on recipe_sources for all using (can_edit() and exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household())) with check (can_edit() and exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "read" on recipe_versions for select using (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "read" on family_notes for select using (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "write" on family_notes for all using (can_edit() and exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household())) with check (can_edit() and exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "read" on recipe_pairings for select using (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "write" on recipe_pairings for all using (can_edit() and exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household())) with check (can_edit() and exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "read" on cook_log for select using (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "add" on cook_log for insert with check (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+
+-- Everyone (kids included) rates and runs timers for themselves
+create policy "read" on ratings for select using (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
+create policy "own rating" on ratings for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "own timers" on active_timers for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- ───────────── Storage for original photos & PDFs ─────────────
+insert into storage.buckets (id, name, public) values ('recipe-sources', 'recipe-sources', false)
+on conflict (id) do nothing;
+
+create policy "family reads sources" on storage.objects for select
+  using (bucket_id = 'recipe-sources' and (storage.foldername(name))[1] = my_household()::text);
+create policy "editors upload sources" on storage.objects for insert
+  with check (bucket_id = 'recipe-sources' and can_edit() and (storage.foldername(name))[1] = my_household()::text);
+
+-- ───────────── Seed: household + default chapters ─────────────
+-- After you sign up in the app, run the block in SETUP.md Part 7 to link your login as owner.
+with h as (insert into households (name) values ('The Deschamps Kitchen') returning id)
+insert into chapters (household_id, name, colour, sort_order)
+select h.id, c.name, c.colour, c.ord from h, (values
+  ('Breakfast','#D9C9A8',1), ('Mains','#C9B48D',2), ('Soups & Stews','#A4471F',3),
+  ('Salads & Sides','#B9C4A0',4), ('Baking','#D7B9A0',5), ('Desserts','#C7A9B0',6),
+  ('Drinks','#A9BFC7',7), ('Family Favourites','#E0C36E',8)
+) as c(name, colour, ord);

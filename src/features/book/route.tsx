@@ -4,7 +4,7 @@ import { supabase } from "../../lib/supabase";
 import { useLayout } from "../../lib/useMediaQuery";
 import type { BookRecipe, Chapter } from "../../lib/types";
 import { ChapterChips, ChapterEdgeTabs } from "./ChapterTabs";
-import { FlipBook, type FlipBookHandle } from "./FlipBook";
+import { PaginatedBook, type PaginatedBookHandle } from "./PaginatedBook";
 import { PhonePager, type PagerHandle } from "./PhonePager";
 
 export function Component() {
@@ -15,7 +15,7 @@ export function Component() {
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
-  const flipRef = useRef<FlipBookHandle>(null);
+  const bookRef = useRef<PaginatedBookHandle>(null);
   const pagerRef = useRef<PagerHandle>(null);
 
   useEffect(() => {
@@ -65,7 +65,7 @@ export function Component() {
 
   const goTo = (i: number) => {
     if (layout === "phone") pagerRef.current?.goTo(i);
-    else flipRef.current?.goTo(i);
+    else bookRef.current?.goToRecipe(i);
   };
 
   if (error) return <p role="alert" className="p-6 text-accent">Couldn't load the book: {error}</p>;
@@ -103,32 +103,22 @@ export function Component() {
     );
   }
 
-  const step = layout === "wide" ? 2 : 1;
-  const navBtn =
-    "tap grid size-12 shrink-0 place-items-center rounded-full border border-rule bg-paper text-2xl text-ink shadow-sm hover:bg-paper-deep disabled:opacity-30";
-
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-[#ECE2CE]">
       {layout === "tablet" && <ChapterChips {...tabProps} />}
-      <div className="flex min-h-0 flex-1 items-stretch gap-2 px-2 py-4 sm:px-4">
-        <div className="flex items-center">
-          <button type="button" className={navBtn} aria-label="Previous page" disabled={index === 0}
-            onClick={() => flipRef.current?.prev()}>‹</button>
-        </div>
-        <div className="min-w-0 flex-1">
-          <FlipBook
-            ref={flipRef}
-            recipes={recipes}
-            mode={layout === "wide" ? "spread" : "single"}
-            startIndex={index}
-            onPageChange={onPageChange}
-          />
-        </div>
-        <div className="flex items-center">
-          <button type="button" className={navBtn} aria-label="Next page"
-            disabled={index + step >= recipes.length} onClick={() => flipRef.current?.next()}>›</button>
-        </div>
-        {layout === "wide" && <ChapterEdgeTabs {...tabProps} />}
+      <div className="flex min-h-0 flex-1">
+        <PaginatedBook
+          ref={bookRef}
+          recipes={recipes}
+          mode={layout === "wide" ? "spread" : "single"}
+          startRecipe={index}
+          onRecipeChange={onPageChange}
+        />
+        {layout === "wide" && (
+          <div className="flex shrink-0 items-center py-4 pr-2">
+            <ChapterEdgeTabs {...tabProps} />
+          </div>
+        )}
       </div>
     </div>
   );

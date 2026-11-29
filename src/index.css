@@ -39,3 +39,28 @@
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
 }
+
+/* ───────── Book pages (tablet / laptop) ───────── */
+/* Cream paper with a soft warm glow */
+.paper {
+  background-color: #FBF6EC;
+  background-image:
+    radial-gradient(120% 90% at 50% 35%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 62%),
+    linear-gradient(rgba(164, 71, 31, 0.025), rgba(164, 71, 31, 0.025));
+}
+/* Soft centre spine: left pages darken toward their right edge, right pages toward their left edge.
+   page-flip adds --left / --right to each page itself. */
+.stf__item.--left .paper {
+  border-radius: 6px 0 0 6px;
+  box-shadow:
+    inset -34px 0 34px -30px rgba(42, 33, 28, 0.32),
+    inset -2px 0 0 rgba(42, 33, 28, 0.06),
+    -4px 10px 26px -12px rgba(42, 33, 28, 0.4);
+}
+.stf__item.--right .paper {
+  border-radius: 0 6px 6px 0;
+  box-shadow:
+    inset 34px 0 34px -30px rgba(42, 33, 28, 0.32),
+    inset 2px 0 0 rgba(42, 33, 28, 0.06),
+    4px 10px 26px -12px rgba(42, 33, 28, 0.4);
+}

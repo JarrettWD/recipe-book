@@ -1,0 +1,157 @@
+import { Link } from "react-router";
+import type { BookRecipe } from "../../lib/types";
+import { ingredientLine, minutes } from "../../lib/format";
+import type { Block } from "./paginate";
+
+/*
+ * The pieces a tablet/laptop book page is made of. Spacing uses padding only (no margins),
+ * so the heights measured off-screen add up exactly on the real page.
+ */
+
+export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe }) {
+  switch (block.kind) {
+    case "header":
+      return <Header recipe={recipe} />;
+    case "running":
+      return (
+        <div className="flex items-center gap-2 pb-1 text-sm font-semibold tracking-[0.14em] text-ink-soft uppercase">
+          <span aria-hidden className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: recipe.chapters?.colour ?? "#C9B48D" }} />
+          <span className="truncate">{recipe.title}</span>
+        </div>
+      );
+    case "ingHeading":
+      return <SectionHeading>{block.continued ? "Ingredients, continued" : "Ingredients"}</SectionHeading>;
+    case "methodHeading":
+      return <SectionHeading>{block.continued ? "Method, continued" : "Method"}</SectionHeading>;
+    case "ing": {
+      const { amount, item, prep } = ingredientLine(recipe.ingredients[block.i]);
+      return (
+        <div className="flex gap-3 border-b border-dotted border-rule py-2">
+          <span className="w-24 shrink-0 font-semibold text-accent">{amount}</span>
+          <span>
+            {item}
+            {prep && <span className="text-ink-soft">, {prep}</span>}
+          </span>
+        </div>
+      );
+    }
+    case "step": {
+      const s = recipe.steps[block.i];
+      return (
+        <div className="flex gap-3 pt-4">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent font-display text-base font-semibold text-paper">
+            {s.n}
+          </span>
+          <p className="pt-0.5 leading-relaxed">{s.text}</p>
+        </div>
+      );
+    }
+    case "notes":
+      return <Notes recipe={recipe} />;
+    case "cook":
+      return (
+        <div className="pt-5">
+          <Link to={`/cook/${recipe.id}`} className="btn-cook">
+            Start cooking
+          </Link>
+        </div>
+      );
+    case "blank":
+      return (
+        <div className="grid h-full place-items-center text-center text-ink-soft/60">
+          <div>
+            <p aria-hidden className="font-display text-4xl">❦</p>
+            <p className="mt-2 font-display italic">The Deschamps Kitchen</p>
+          </div>
+        </div>
+      );
+  }
+}
+
+function SectionHeading({ children }: { children: string }) {
+  return (
+    <div className="pt-5 pb-1">
+      <h3 className="border-b-2 border-accent pb-1 text-2xl font-semibold">{children}</h3>
+    </div>
+  );
+}
+
+function Header({ recipe }: { recipe: BookRecipe }) {
+  const chapter = recipe.chapters;
+  return (
+    <div>
+      <p className="flex items-center gap-2 text-sm font-semibold tracking-[0.18em] text-accent uppercase">
+        <span aria-hidden className="inline-block size-3 rounded-full" style={{ background: chapter?.colour ?? "#C9B48D" }} />
+        {chapter?.name ?? "Uncategorised"}
+      </p>
+      <h2 className="pt-2 text-[2.25rem] leading-tight font-semibold text-balance">{recipe.title}</h2>
+
+      {/* Variation area — placeholder until variations are built */}
+      <div className="flex flex-wrap items-center gap-2 pt-3 text-sm">
+        <span className="rounded-full border border-ink bg-ink px-3 py-1 font-semibold text-paper">
+          {recipe.variation_name ?? "Original"}
+        </span>
+        <span className="rounded-full border border-dashed border-rule px-3 py-1 text-ink-soft">Variations coming soon</span>
+      </div>
+
+      <div className="pt-4">
+        <dl className="grid grid-cols-4 divide-x divide-rule rounded-xl border border-rule bg-paper-deep/50 text-center">
+          {[
+            ["Serves", recipe.servings ? String(recipe.servings) : "—"],
+            ["Prep", minutes(recipe.prep_min)],
+            ["Cook", minutes(recipe.cook_min)],
+            ["Total", minutes(recipe.total_min)],
+          ].map(([label, value]) => (
+            <div key={label} className="px-1 py-2.5">
+              <dt className="text-xs font-semibold tracking-wider text-ink-soft uppercase">{label}</dt>
+              <dd className="pt-0.5 font-display text-lg leading-snug font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  );
+}
+
+function Notes({ recipe }: { recipe: BookRecipe }) {
+  const notes = recipe.family_notes ?? [];
+  return (
+    <div className="pt-7">
+      <section className="rounded-xl border-2 border-dashed border-cook/50 bg-[#FFF9EF] p-4">
+        <h3 className="font-display text-xl font-semibold text-cook">Family notes</h3>
+        {notes.length === 0 && !recipe.notes ? (
+          <p className="pt-1 text-ink-soft italic">No notes yet — the first time we cook it, write down what we changed.</p>
+        ) : (
+          <ul className="space-y-2 pt-2">
+            {recipe.notes && <li>{recipe.notes}</li>}
+            {notes.map((n) => (
+              <li key={n.id}>{n.body}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** The page "shell": cream paper, fixed size, never scrolls. */
+export function PaperPage({
+  pageNumber,
+  children,
+  contentRef,
+}: {
+  pageNumber: number | null;
+  children?: React.ReactNode;
+  contentRef?: React.Ref<HTMLDivElement>;
+}) {
+  return (
+    <div className="paper flex h-full flex-col overflow-hidden px-9 pt-8 pb-2">
+      <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {children}
+      </div>
+      <p className="h-8 shrink-0 pt-2 text-center font-display text-sm text-ink-soft">
+        {pageNumber != null ? `— ${pageNumber} —` : ""}
+      </p>
+    </div>
+  );
+}

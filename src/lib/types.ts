@@ -43,6 +43,7 @@ export interface RecipeRow {
   id: string;
   household_id: string;
   chapter_id: string | null;
+  variation_name?: string | null;
   title: string;
   description: string | null;
   servings: number | null;

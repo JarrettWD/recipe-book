@@ -115,7 +115,7 @@ export function Component() {
           onRecipeChange={onPageChange}
         />
         {layout === "wide" && (
-          <div className="flex shrink-0 items-center py-4 pr-2">
+          <div className="flex shrink-0 items-center py-3 pr-1.5">
             <ChapterEdgeTabs {...tabProps} />
           </div>
         )}

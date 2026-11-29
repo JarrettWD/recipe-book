@@ -47,7 +47,7 @@ export function ChapterChips({ chapters, firstPage, activeChapterId, onSelect }:
 /** Tablet landscape / desktop: tabs down the right edge of the book. */
 export function ChapterEdgeTabs({ chapters, firstPage, activeChapterId, onSelect }: Props) {
   return (
-    <nav aria-label="Chapters" className="flex w-44 shrink-0 flex-col gap-1.5 overflow-y-auto py-2">
+    <nav aria-label="Chapters" className="flex w-40 shrink-0 flex-col gap-1.5 overflow-y-auto py-2">
       {chapters.map((c) => {
         const page = firstPage.get(c.id);
         const active = c.id === activeChapterId;

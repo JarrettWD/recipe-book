@@ -1,8 +1,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BookRecipe } from "../../lib/types";
 import { FlipBook, type FlipBookHandle } from "./FlipBook";
-import { BlockView, PaperPage } from "./PageBlocks";
-import { allBlocks, blockKey, paginate, type BookPage } from "./paginate";
+import { BlockView, INGREDIENT_GRID, IngredientRow, PaperPage } from "./PageBlocks";
+import { allBlocks, blockKey, colIngKey, paginate, type BookPage } from "./paginate";
 
 export interface PaginatedBookHandle {
   goToRecipe(recipeIndex: number): void;
@@ -82,7 +82,8 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
       heights.set(el.dataset.k!, el.getBoundingClientRect().height);
     });
     const available = availRef.current.getBoundingClientRect().height - 2; // tiny safety margin
-    const laid = paginate(recipes, (k) => heights.get(k) ?? 0, available, mode);
+    // Wide screens (two-page spread) show ingredients in two columns; tablet portrait keeps one.
+    const laid = paginate(recipes, (k) => heights.get(k) ?? 0, available, mode, mode === "spread" ? 2 : 1);
     setPages(laid);
     const first = laid.findIndex((p) => p.recipeIndex === recipeRef.current);
     setPage(Math.max(0, first));
@@ -133,7 +134,7 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
   const count = pages?.length ?? 0;
 
   return (
-    <div className="flex min-h-0 flex-1 items-center gap-2 px-2 py-4 sm:gap-3 sm:px-4">
+    <div className="flex min-h-0 flex-1 items-center gap-1.5 px-1.5 py-3 sm:gap-2 sm:px-2">
       <button type="button" className={NAV_BTN} aria-label="Previous page" disabled={page === 0}
         onClick={() => flipRef.current?.prev()}>‹</button>
 
@@ -161,13 +162,25 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
           <div style={{ height: size.pageH }}>
             <PaperPage pageNumber={1} contentRef={availRef} />
           </div>
-          <div ref={measureRef} className="paper px-9">
+          <div ref={measureRef} className="paper px-8">
             {recipes.map((r, ri) =>
               allBlocks(r).map((b) => (
                 <div key={blockKey(ri, b)} data-k={blockKey(ri, b)} className="flow-root">
                   <BlockView block={b} recipe={r} />
                 </div>
               )),
+            )}
+            {/* Each ingredient again at column width (same grid as the real two-column layout) */}
+            {mode === "spread" && (
+              <div className={`grid ${INGREDIENT_GRID} items-start`}>
+                {recipes.flatMap((r, ri) =>
+                  r.ingredients.map((_, i) => (
+                    <div key={colIngKey(ri, i)} data-k={colIngKey(ri, i)} className="col-start-1 flow-root">
+                      <IngredientRow recipe={r} i={i} narrow />
+                    </div>
+                  )),
+                )}
+              </div>
             )}
           </div>
         </div>

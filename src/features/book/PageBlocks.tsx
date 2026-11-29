@@ -23,18 +23,20 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
       return <SectionHeading>{block.continued ? "Ingredients, continued" : "Ingredients"}</SectionHeading>;
     case "methodHeading":
       return <SectionHeading>{block.continued ? "Method, continued" : "Method"}</SectionHeading>;
-    case "ing": {
-      const { amount, item, prep } = ingredientLine(recipe.ingredients[block.i]);
+    case "ing":
+      return <IngredientRow recipe={recipe} i={block.i} />;
+    case "ingCols":
       return (
-        <div className="flex gap-3 border-b border-dotted border-rule py-2">
-          <span className="w-24 shrink-0 font-semibold text-accent">{amount}</span>
-          <span>
-            {item}
-            {prep && <span className="text-ink-soft">, {prep}</span>}
-          </span>
+        <div className={`grid ${INGREDIENT_GRID} items-start`}>
+          {block.cols.map((col, c) => (
+            <div key={c}>
+              {col.map((i) => (
+                <IngredientRow key={i} recipe={recipe} i={i} narrow />
+              ))}
+            </div>
+          ))}
         </div>
       );
-    }
     case "step": {
       const s = recipe.steps[block.i];
       return (
@@ -66,6 +68,32 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
         </div>
       );
   }
+}
+
+/** Two equal ingredient columns; the measurer uses the same grid so column widths match exactly. */
+export const INGREDIENT_GRID = "grid-cols-2 gap-x-6";
+
+export function IngredientRow({ recipe, i, narrow }: { recipe: BookRecipe; i: number; narrow?: boolean }) {
+  const { amount, item, prep } = ingredientLine(recipe.ingredients[i]);
+  if (narrow) {
+    // In a column the amount runs inline so the words get the full column width.
+    return (
+      <p className="border-b border-dotted border-rule py-1.5 break-words">
+        {amount && <strong className="font-semibold text-accent">{amount} </strong>}
+        {item}
+        {prep && <span className="text-ink-soft">, {prep}</span>}
+      </p>
+    );
+  }
+  return (
+    <div className="flex gap-3 border-b border-dotted border-rule py-2">
+      <span className="w-24 shrink-0 font-semibold text-accent">{amount}</span>
+      <span className="min-w-0 break-words">
+        {item}
+        {prep && <span className="text-ink-soft">, {prep}</span>}
+      </span>
+    </div>
+  );
 }
 
 function SectionHeading({ children }: { children: string }) {
@@ -145,7 +173,7 @@ export function PaperPage({
   contentRef?: React.Ref<HTMLDivElement>;
 }) {
   return (
-    <div className="paper flex h-full flex-col overflow-hidden px-9 pt-8 pb-2">
+    <div className="paper flex h-full flex-col overflow-hidden px-8 pt-7 pb-2">
       <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {children}
       </div>

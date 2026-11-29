@@ -85,6 +85,7 @@ Rules:
 - suggested_chapter: the single best fit from the chapter list provided, spelled exactly as listed, or null if none fits.
 - tags: 3 to 6 short lowercase tags (cuisine, main ingredient, occasion, diet).
 - serving_suggestions: 2 to 4 short ideas for what to serve alongside.
+- Leave out footnote references such as "(Note 1)" or "(see note 2)" everywhere; the reader won't have the source's notes.
 - If the content is not a recipe, set is_recipe to false and leave the lists empty.`;
 
 // ───────────── JSON-LD helpers ─────────────
@@ -170,6 +171,23 @@ function decodeEntities(s: string): string {
     .replace(/&#0?39;|&apos;|&#8217;|&rsquo;/g, "'")
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+
+/** Remove footnote references such as "(Note 1)", "(see note 2)", "[Notes 1 & 3]". */
+const NOTE_REF_RE =
+  /\s*[\(\[]\s*(?:see\s+)?(?:recipe\s+)?notes?\s*#?\d+[a-z]?(?:\s*(?:,|&|and|\+|-)\s*#?\d+[a-z]?)*\s*[\)\]]/gi;
+
+function stripNoteRefs(s: string): string;
+function stripNoteRefs(s: string | null): string | null;
+function stripNoteRefs(s: string | null): string | null {
+  if (s == null) return s;
+  const out = s
+    .replace(NOTE_REF_RE, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .replace(/[,;:\s]+$/, "")
+    .trim();
+  return out;
 }
 
 function htmlToText(html: string): string {
@@ -351,8 +369,21 @@ Deno.serve(async (req) => {
       out.cook_min = isoToMinutes(ld.cookTime) ?? out.cook_min;
       out.total_min = isoToMinutes(ld.totalTime) ?? out.total_min;
     }
+    if (Array.isArray(out.ingredients)) {
+      type Ing = { qty: string | null; unit: string | null; item: string; prep: string | null };
+      out.ingredients = (out.ingredients as Ing[]).map((i) => ({
+        qty: stripNoteRefs(i.qty) || null,
+        unit: stripNoteRefs(i.unit) || null,
+        item: stripNoteRefs(i.item),
+        prep: stripNoteRefs(i.prep) || null,
+      }));
+    }
     if (Array.isArray(out.steps)) {
-      out.steps = (out.steps as { text: string; timer_sec: number | null }[]).map((s, i) => ({ ...s, n: i + 1 }));
+      out.steps = (out.steps as { text: string; timer_sec: number | null }[]).map((s, i) => ({
+        ...s,
+        text: stripNoteRefs(s.text),
+        n: i + 1,
+      }));
     }
     if (out.suggested_chapter && !chapterNames.includes(out.suggested_chapter as string)) {
       out.suggested_chapter = null;

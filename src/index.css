@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #FBF6EC;
+  --color-paper-deep: #F3EADA;
+  --color-ink: #2A211C;
+  --color-ink-soft: #5B4D43;
+  --color-accent: #A4471F;
+  --color-cook: #C2603A;
+  --color-rule: #E3D6BF;
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+    font-size: 1.0625rem; /* 17px – never shrunk to fit */
+    line-height: 1.55;
+  }
+  h1, h2, h3 { @apply font-display; }
+  button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+}
+
+@utility tap { min-height: 44px; min-width: 44px; }
+@utility btn {
+  @apply tap inline-flex items-center justify-center gap-2 rounded-xl px-5 font-semibold transition-colors disabled:opacity-60;
+}
+@utility btn-primary { @apply btn bg-accent text-paper hover:bg-[#8d3b18]; }
+@utility btn-cook { @apply btn bg-cook text-paper hover:bg-[#a9512f] text-lg; }
+@utility btn-ghost { @apply btn border border-rule bg-paper text-ink hover:bg-paper-deep; }
+@utility field {
+  @apply tap w-full rounded-lg border border-rule bg-white/70 px-3 py-2 text-base text-ink placeholder:text-ink-soft/60 focus:border-accent focus:outline-none;
+}
+@utility label { @apply mb-1 block text-sm font-semibold text-ink-soft; }
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}

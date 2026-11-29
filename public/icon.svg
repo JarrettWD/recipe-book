@@ -1,6 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#A4471F"/>
-  <rect x="120" y="96" width="272" height="320" rx="20" fill="#FBF6EC"/>
-  <rect x="120" y="96" width="36" height="320" fill="#C2603A"/>
-  <text x="274" y="300" font-family="Georgia, serif" font-size="170" font-weight="700" fill="#2A211C" text-anchor="middle">R</text>
-</svg>
+        <rect width="512" height="512" rx="112" fill="#A4471F"/>
+        <g transform="translate(256 238) scale(0.74) translate(-256 -182)">
+          <path transform="rotate(16 248 182)" d="M248 182 C232 164 214 152 196 146 C168 138 130 140 100 128 C84 122 72 110 66 96 L60 66 L84 82 L90 50 L110 74 L122 42 L140 70 L158 44 L168 76 L188 60 L194 96 C206 118 222 138 240 156 Z" fill="#E0C36E"/>
+          <path transform="rotate(-16 264 182)" d="M264 182 C276 150 300 124 336 112 C378 98 420 96 448 70 M300 132 L290 92 M336 112 L334 64 M374 102 L386 60 M414 94 L420 56 M276 158 L256 136" stroke="#E0C36E" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </g>
+        <g transform="translate(256 0) scale(0.88) translate(-256 0) translate(0 92)">
+          <path d="M256 176 C214 150 160 142 112 150 L112 356 C160 348 214 354 256 380 Z" fill="#FBF6EC"/>
+          <path d="M256 176 C298 150 352 142 400 150 L400 356 C352 348 298 354 256 380 Z" fill="#F3E7D3"/>
+          <path d="M256 176 L256 380" stroke="#D9C7A9" stroke-width="6"/>
+          <path d="M146 214 H222 M146 246 H222 M146 278 H222 M146 310 H206" stroke="#D9C7A9" stroke-width="10" stroke-linecap="round"/>
+          <path d="M290 214 H366 M290 246 H366 M290 278 H350" stroke="#D9C7A9" stroke-width="10" stroke-linecap="round"/>
+        </g>
+      </svg>

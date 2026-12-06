@@ -4,6 +4,10 @@ import { AppShell } from "./components/AppShell";
 
 // Each feature lives in its own folder and is loaded as a separate route module.
 // To add a feature later: create src/features/<name>/route.tsx exporting `Component`, add one line here.
+// basename: the app's folder on the published site ("/recipe-book"), or "/" in local development.
+// Every Link, NavLink and navigate() below is relative to it, so they need no changes.
+const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
+
 const router = createBrowserRouter([
   {
     path: "/",
@@ -16,7 +20,7 @@ const router = createBrowserRouter([
       { path: "*", element: <Navigate to="/book" replace /> },
     ],
   },
-]);
+], { basename });
 
 export function App() {
   return (

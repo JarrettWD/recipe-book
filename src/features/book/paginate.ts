@@ -9,7 +9,11 @@ export type Block =
   | { kind: "ingCols"; cols: [number[], number[]]; height: number }
   | { kind: "methodHeading"; continued: boolean }
   | { kind: "step"; i: number }
-  | { kind: "notes" }
+  /** Family notes come in pieces so long notes can run onto the next page: the top of the box with
+   *  its heading, one block per note line, and the bottom edge that closes the box on each page. */
+  | { kind: "notesHeading"; continued: boolean }
+  | { kind: "noteLine"; i: number }
+  | { kind: "notesEnd" }
   /** Family ratings card. Its height depends only on the family size and page width. */
   | { kind: "ratings" }
   | { kind: "cook" }
@@ -28,9 +32,11 @@ export function blockKey(recipeIndex: number, b: Block): string {
   switch (b.kind) {
     case "ing":
     case "step":
+    case "noteLine":
       return `${recipeIndex}:${b.kind}:${b.i}`;
     case "ingHeading":
     case "methodHeading":
+    case "notesHeading":
       return `${recipeIndex}:${b.kind}:${b.continued ? 1 : 0}`;
     case "ingCols":
       return `${recipeIndex}:ingCols:${b.cols[0][0] ?? b.cols[1][0] ?? 0}`;
@@ -44,6 +50,23 @@ export function colIngKey(recipeIndex: number, i: number): string {
   return `${recipeIndex}:ingc:${i}`;
 }
 
+export interface NoteItem {
+  text: string;
+  /** The "No notes yet" placeholder */
+  placeholder?: boolean;
+}
+
+/** The lines shown in Family notes: the recipe's own notes, then notes the family added. */
+export function noteItems(r: BookRecipe): NoteItem[] {
+  const items: NoteItem[] = [
+    ...(r.notes?.split(/\r?\n/).filter((line) => line.trim()) ?? []).map((text) => ({ text })),
+    ...(r.family_notes ?? []).map((n) => ({ text: n.body })),
+  ];
+  return items.length
+    ? items
+    : [{ text: "No notes yet — the first time we cook it, write down what we changed.", placeholder: true }];
+}
+
 /** Every block a recipe can use, so the measurer can size them all. */
 export function allBlocks(r: BookRecipe): Block[] {
   return [
@@ -55,7 +78,10 @@ export function allBlocks(r: BookRecipe): Block[] {
     { kind: "methodHeading", continued: false },
     { kind: "methodHeading", continued: true },
     ...r.steps.map((_, i) => ({ kind: "step", i }) as Block),
-    { kind: "notes" },
+    { kind: "notesHeading", continued: false },
+    { kind: "notesHeading", continued: true },
+    ...noteItems(r).map((_, i) => ({ kind: "noteLine", i }) as Block),
+    { kind: "notesEnd" },
     { kind: "ratings" },
     { kind: "cook" },
   ];
@@ -67,7 +93,8 @@ export function allBlocks(r: BookRecipe): Block[] {
  *   With ingColumns = 2 they fill the left column, then the right ("newspaper" order); when the rest
  *   all fits, the two columns are balanced to end at about the same height.
  * - The method starts on page 2 when the ingredients fit on page 1; otherwise it flows on beneath
- *   the continued ingredients. Family notes, family ratings and the cook button follow it.
+ *   the continued ingredients. Family notes follow it (continuing onto the next page when long),
+ *   then family ratings and the cook button.
  * - With ingColumns = 2 each recipe is laid out both ways and keeps whichever needs fewer
  *   spreads (two columns on a tie), so narrow wide-screens aren't punished by skinny columns.
  * - In "spread" mode every recipe uses an even number of pages (a blank page is added if needed),
@@ -196,12 +223,30 @@ export function paginate(
       }
       add(step);
     });
-    // Notes stay with the method when they fit; ratings and the cook button stay together.
-    const notes: Block = { kind: "notes" };
+    // Family notes follow the method and run onto the next page when they're long, like the
+    // ingredients and method do. Every page's part of the box is closed with its own bottom edge,
+    // so room for that edge is kept before each line.
+    const notesHeading = (continued: boolean): Block => ({ kind: "notesHeading", continued });
+    const notesEnd: Block = { kind: "notesEnd" };
+    const line = (i: number): Block => ({ kind: "noteLine", i });
+    // Start the box only if the heading and its first two lines fit (no lonely heading + one line
+    // at the foot of a page); otherwise it starts on the next page.
+    const items = noteItems(r);
+    const opening = items.slice(0, 2).map((_, i) => line(i));
+    if (!fits(notesHeading(false), ...opening, notesEnd)) newPage(running);
+    add(notesHeading(false));
+    items.forEach((_, i) => {
+      if (i > 0 && !fits(line(i), notesEnd)) {
+        add(notesEnd);
+        newPage(running, notesHeading(true));
+      }
+      add(line(i));
+    });
+    add(notesEnd);
+
+    // Ratings and the cook button stay together.
     const ratings: Block = { kind: "ratings" };
     const cook: Block = { kind: "cook" };
-    if (!fits(notes, ratings, cook) && !fits(notes)) newPage(running);
-    add(notes);
     if (!fits(ratings, cook)) newPage(running);
     add(ratings);
     add(cook);

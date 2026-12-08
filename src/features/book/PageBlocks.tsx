@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import type { BookRecipe } from "../../lib/types";
 import { ingredientLine, minutes } from "../../lib/format";
-import type { Block } from "./paginate";
+import { noteItems, type Block } from "./paginate";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 
 /*
@@ -49,8 +49,26 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
         </div>
       );
     }
-    case "notes":
-      return <Notes recipe={recipe} />;
+    case "notesHeading":
+      return (
+        <div className={block.continued ? "pt-3" : "pt-7"}>
+          <div className={`${NOTES_BOX} rounded-t-xl border-b-0 px-4 pt-4`}>
+            <h3 className="font-display text-xl font-semibold text-cook">
+              {block.continued ? "Family notes, continued" : "Family notes"}
+            </h3>
+          </div>
+        </div>
+      );
+    case "noteLine": {
+      const item = noteItems(recipe)[block.i];
+      return (
+        <div className={`${NOTES_BOX} border-y-0 px-4 pt-2`}>
+          <p className={item?.placeholder ? "text-ink-soft italic" : ""}>{item?.text}</p>
+        </div>
+      );
+    }
+    case "notesEnd":
+      return <div aria-hidden className={`${NOTES_BOX} h-[18px] rounded-b-xl border-t-0`} />;
     case "ratings":
       return (
         <div className="pt-5 empty:hidden">
@@ -148,29 +166,8 @@ function Header({ recipe }: { recipe: BookRecipe }) {
   );
 }
 
-function Notes({ recipe }: { recipe: BookRecipe }) {
-  const notes = recipe.family_notes ?? [];
-  return (
-    <div className="pt-7">
-      <section className="rounded-xl border-2 border-dashed border-cook/50 bg-[#FFF9EF] p-4">
-        <h3 className="font-display text-xl font-semibold text-cook">Family notes</h3>
-        {notes.length === 0 && !recipe.notes ? (
-          <p className="pt-1 text-ink-soft italic">No notes yet — the first time we cook it, write down what we changed.</p>
-        ) : (
-          <ul className="space-y-2 pt-2">
-            {recipe.notes
-              ?.split(/\r?\n/)
-              .filter((line) => line.trim())
-              .map((line, i) => <li key={`r${i}`}>{line}</li>)}
-            {notes.map((n) => (
-              <li key={n.id}>{n.body}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
-  );
-}
+/** The dashed Family notes box; each notes block draws its own slice of it. */
+const NOTES_BOX = "border-2 border-dashed border-cook/50 bg-[#FFF9EF]";
 
 /** The page "shell": cream paper, fixed size, never scrolls. */
 export function PaperPage({

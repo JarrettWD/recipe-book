@@ -6,9 +6,19 @@ import type { BookRecipe, Chapter } from "../../lib/types";
 import { ChapterChips, ChapterEdgeTabs } from "./ChapterTabs";
 import { PaginatedBook, type PaginatedBookHandle } from "./PaginatedBook";
 import { PhonePager, type PagerHandle } from "./PhonePager";
+import { RatingsProvider, useRatings } from "../ratings/RatingsProvider";
 
 export function Component() {
+  return (
+    <RatingsProvider>
+      <Book />
+    </RatingsProvider>
+  );
+}
+
+function Book() {
   const { recipeId } = useParams();
+  const ratingsStatus = useRatings().status;
   const navigate = useNavigate();
   const layout = useLayout();
   const twoColumns = useTwoColumnIngredients();
@@ -71,7 +81,8 @@ export function Component() {
   };
 
   if (error) return <p role="alert" className="p-6 text-accent">Couldn't load the book: {error}</p>;
-  if (!recipes) return <p className="p-6 text-ink-soft">Opening the book…</p>;
+  // Wait for the family too: the tablet/laptop pages are measured once, ratings card included.
+  if (!recipes || ratingsStatus === "loading") return <p className="p-6 text-ink-soft">Opening the book…</p>;
   if (recipes.length === 0) {
     return (
       <div className="mx-auto max-w-md px-6 py-16 text-center">

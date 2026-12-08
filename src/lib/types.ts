@@ -64,6 +64,22 @@ export interface BookRecipe extends RecipeRow {
   family_notes: FamilyNote[];
 }
 
+/** Someone in the household who can be rated for — with or without a login. */
+export interface FamilyMember {
+  id: string;
+  display_name: string;
+  is_kid: boolean;
+  sort_order: number;
+}
+
+/** One family member's rating of one recipe. */
+export interface Rating {
+  recipe_id: string;
+  member_id: string;
+  stars: number;
+  comment: string | null;
+}
+
 export interface Profile {
   id: string;
   household_id: string;

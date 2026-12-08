@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import type { BookRecipe } from "../../lib/types";
 import { ingredientLine, minutes } from "../../lib/format";
 import type { Block } from "./paginate";
+import { FamilyRatings } from "../ratings/FamilyRatings";
 
 /*
  * The pieces a tablet/laptop book page is made of. Spacing uses padding only (no margins),
@@ -50,6 +51,12 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
     }
     case "notes":
       return <Notes recipe={recipe} />;
+    case "ratings":
+      return (
+        <div className="pt-5 empty:hidden">
+          <FamilyRatings recipeId={recipe.id} />
+        </div>
+      );
     case "cook":
       return (
         <div className="pt-5">

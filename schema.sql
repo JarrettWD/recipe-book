@@ -20,6 +20,18 @@ create table profiles (
   created_at timestamptz not null default now()
 );
 
+-- Everyone who can be rated for, with or without a login. profile_id links a login later.
+create table family_members (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade,
+  display_name text not null check (char_length(btrim(display_name)) between 1 and 40),
+  is_kid boolean not null default false,
+  profile_id uuid unique references profiles(id) on delete set null,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now(),
+  unique (household_id, display_name)
+);
+
 -- Helper functions used by the policies
 create or replace function my_household() returns uuid
 language sql stable security definer set search_path = public as $$
@@ -119,14 +131,17 @@ create table recipe_pairings (
 );
 
 -- ───────────── Family activity ─────────────
+-- One rating per family member per recipe (see supabase/migrations/20261207000000_family_ratings.sql)
 create table ratings (
   recipe_id uuid not null references recipes(id) on delete cascade,
-  user_id uuid not null references profiles(id) on delete cascade,
+  member_id uuid not null references family_members(id) on delete cascade,
   stars int not null check (stars between 1 and 5),
-  comment text,
+  comment text check (comment is null or char_length(comment) <= 140),
+  rated_by uuid references profiles(id) on delete set null,
   updated_at timestamptz not null default now(),
-  primary key (recipe_id, user_id)
+  primary key (recipe_id, member_id)
 );
+create index ratings_member_idx on ratings (member_id);
 
 create table cook_log (
   id uuid primary key default gen_random_uuid(),
@@ -161,9 +176,22 @@ end $$;
 create trigger trg_recipes_version before update on recipes
 for each row execute function recipes_before_update();
 
+-- Stamp who saved a rating and when
+create or replace function ratings_stamp() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.updated_at := now();
+  new.rated_by := coalesce(auth.uid(), new.rated_by);
+  return new;
+end $$;
+
+create trigger trg_ratings_stamp before insert or update on ratings
+for each row execute function ratings_stamp();
+
 -- ───────────── Row-level security ─────────────
 alter table households          enable row level security;
 alter table profiles            enable row level security;
+alter table family_members      enable row level security;
 alter table chapters            enable row level security;
 alter table ingredients_catalog enable row level security;
 alter table recipes             enable row level security;
@@ -177,6 +205,8 @@ alter table active_timers       enable row level security;
 
 create policy "own household" on households for select using (id = my_household());
 create policy "household profiles" on profiles for select using (household_id = my_household());
+create policy "read" on family_members for select using (household_id = my_household());
+create policy "write" on family_members for all using (household_id = my_household() and can_edit()) with check (household_id = my_household() and can_edit());
 
 -- Tables with household_id: everyone in the family reads; owner/editor write
 create policy "read" on chapters for select using (household_id = my_household());
@@ -197,9 +227,16 @@ create policy "write" on recipe_pairings for all using (can_edit() and exists (s
 create policy "read" on cook_log for select using (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
 create policy "add" on cook_log for insert with check (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
 
--- Everyone (kids included) rates and runs timers for themselves
+-- Ratings: the family reads; owners/editors rate on everyone's behalf (kids have no logins yet).
+-- Per-login later: set family_members.profile_id and add a policy matching it to auth.uid().
 create policy "read" on ratings for select using (exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household()));
-create policy "own rating" on ratings for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "write" on ratings for all
+  using (can_edit() and exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household())
+                    and exists (select 1 from family_members m where m.id = member_id and m.household_id = my_household()))
+  with check (can_edit() and exists (select 1 from recipes r where r.id = recipe_id and r.household_id = my_household())
+                         and exists (select 1 from family_members m where m.id = member_id and m.household_id = my_household()));
+
+-- Everyone (kids included) runs timers for themselves
 create policy "own timers" on active_timers for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 -- ───────────── Storage for original photos & PDFs ─────────────
@@ -213,10 +250,16 @@ create policy "editors upload sources" on storage.objects for insert
 
 -- ───────────── Seed: household + default chapters ─────────────
 -- After you sign up in the app, run the block in SETUP.md Part 7 to link your login as owner.
-with h as (insert into households (name) values ('The Deschamps Kitchen') returning id)
-insert into chapters (household_id, name, colour, sort_order)
-select h.id, c.name, c.colour, c.ord from h, (values
-  ('Breakfast','#D9C9A8',1), ('Mains','#C9B48D',2), ('Soups & Stews','#A4471F',3),
-  ('Salads & Sides','#B9C4A0',4), ('Baking','#D7B9A0',5), ('Desserts','#C7A9B0',6),
-  ('Drinks','#A9BFC7',7), ('Family Favourites','#E0C36E',8)
-) as c(name, colour, ord);
+with h as (insert into households (name) values ('The Deschamps Kitchen') returning id),
+ch as (
+  insert into chapters (household_id, name, colour, sort_order)
+  select h.id, c.name, c.colour, c.ord from h, (values
+    ('Breakfast','#D9C9A8',1), ('Mains','#C9B48D',2), ('Soups & Stews','#A4471F',3),
+    ('Salads & Sides','#B9C4A0',4), ('Baking','#D7B9A0',5), ('Desserts','#C7A9B0',6),
+    ('Drinks','#A9BFC7',7), ('Family Favourites','#E0C36E',8)
+  ) as c(name, colour, ord)
+)
+insert into family_members (household_id, display_name, is_kid, sort_order)
+select h.id, m.name, m.kid, m.ord from h, (values
+  ('JD', false, 1), ('Pearl', false, 2), ('Maddy', true, 3), ('Nomi', true, 4)
+) as m(name, kid, ord);

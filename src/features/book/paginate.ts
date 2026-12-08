@@ -10,6 +10,8 @@ export type Block =
   | { kind: "methodHeading"; continued: boolean }
   | { kind: "step"; i: number }
   | { kind: "notes" }
+  /** Family ratings card. Its height depends only on the family size and page width. */
+  | { kind: "ratings" }
   | { kind: "cook" }
   | { kind: "running" }
   | { kind: "blank" };
@@ -54,6 +56,7 @@ export function allBlocks(r: BookRecipe): Block[] {
     { kind: "methodHeading", continued: true },
     ...r.steps.map((_, i) => ({ kind: "step", i }) as Block),
     { kind: "notes" },
+    { kind: "ratings" },
     { kind: "cook" },
   ];
 }
@@ -64,7 +67,7 @@ export function allBlocks(r: BookRecipe): Block[] {
  *   With ingColumns = 2 they fill the left column, then the right ("newspaper" order); when the rest
  *   all fits, the two columns are balanced to end at about the same height.
  * - The method starts on page 2 when the ingredients fit on page 1; otherwise it flows on beneath
- *   the continued ingredients. Family notes and the cook button follow it.
+ *   the continued ingredients. Family notes, family ratings and the cook button follow it.
  * - With ingColumns = 2 each recipe is laid out both ways and keeps whichever needs fewer
  *   spreads (two columns on a tie), so narrow wide-screens aren't punished by skinny columns.
  * - In "spread" mode every recipe uses an even number of pages (a blank page is added if needed),
@@ -193,10 +196,14 @@ export function paginate(
       }
       add(step);
     });
+    // Notes stay with the method when they fit; ratings and the cook button stay together.
     const notes: Block = { kind: "notes" };
+    const ratings: Block = { kind: "ratings" };
     const cook: Block = { kind: "cook" };
-    if (!fits(notes, cook)) newPage(running);
+    if (!fits(notes, ratings, cook) && !fits(notes)) newPage(running);
     add(notes);
+    if (!fits(ratings, cook)) newPage(running);
+    add(ratings);
     add(cook);
     pages.push(cur);
     return pages;

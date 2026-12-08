@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import type { BookRecipe } from "../../lib/types";
 import { ingredientLine, minutes } from "../../lib/format";
+import { FamilyRatings } from "../ratings/FamilyRatings";
 
 interface Props {
   recipe: BookRecipe;
@@ -90,6 +91,10 @@ export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients
           </ul>
         )}
       </section>
+
+      <div className="mt-6 empty:hidden">
+        <FamilyRatings recipeId={recipe.id} />
+      </div>
 
       {showCookButton && (
         <Link to={`/cook/${recipe.id}`} className="btn-cook mt-6 self-start">

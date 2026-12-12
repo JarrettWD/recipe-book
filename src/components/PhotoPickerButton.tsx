@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { PhotoError, setRecipePhoto } from "../lib/photos";
+import { createRoot, type Root } from "react-dom/client";
+import { PhotoError, setRecipePhoto, timingLine, type PhotoProgress, type PhotoTimings } from "../lib/photos";
 import { CameraIcon } from "./CameraIcon";
 import { GalleryIcon } from "./GalleryIcon";
 
@@ -38,44 +38,63 @@ const LOOKS = {
   },
 };
 
+type Status =
+  | { kind: "idle" }
+  | { kind: "working"; progress: PhotoProgress }
+  | { kind: "done"; timings: PhotoTimings }
+  | { kind: "failed"; message: string; details: string };
+
+const STEPS = [
+  ["reading", "Reading photo"],
+  ["shrinking", "Shrinking"],
+  ["uploading", "Uploading"],
+  ["saving", "Saving"],
+] as const;
+
 /**
  * Two buttons: "Take photo" opens the camera straight away (capture="environment", the back camera);
  * "Choose from gallery" opens the photo picker. Laptops and tablets without a camera ignore
- * `capture` and show a normal file picker. The chosen photo is shrunk, uploaded and saved; errors
- * appear in a floating message so nothing on a book page changes size.
+ * `capture` and show a normal file picker. While a photo is added, a floating panel shows each step
+ * (with the upload percentage), then how long each took; a failure shows the real error with
+ * "Copy details". The panel floats, so nothing on a book page changes size.
  */
 export function PhotoPickerButtons({ recipe, onDone, look, cameraLabel = "Take photo" }: Props) {
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState<Source | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState<Source | null>(null);
+  const [busy, setBusy] = useState(false);
   const s = LOOKS[look];
 
-  async function picked(source: Source, input: HTMLInputElement) {
+  async function picked(from: Source, input: HTMLInputElement) {
     const file = input.files?.[0];
     if (!file) return;
-    setBusy(source);
-    setError(null);
+    setSource(from);
+    setBusy(true);
+    showStatus({ kind: "working", progress: { stage: "reading" } });
     try {
-      // A photo taken just now with no date of its own is dated today (setRecipePhoto's fallback).
-      onDone(await setRecipePhoto(recipe, file));
+      const result = await setRecipePhoto(recipe, file, (progress) => showStatus({ kind: "working", progress }));
+      console.info(`Photo added: ${timingLine(result.timings)} | ${result.timings.original} → ${result.timings.result} (${result.timings.method})`);
+      showStatus({ kind: "done", timings: result.timings });
+      onDone(result); // may swap these buttons for the photo; the panel lives on its own
     } catch (e) {
-      setError(e instanceof PhotoError ? e.message : `Something went wrong adding the photo: ${(e as Error).message}`);
+      const err = e instanceof PhotoError ? e : new PhotoError(String((e as Error)?.message ?? e));
+      showStatus({ kind: "failed", message: err.message, details: err.details });
     } finally {
-      setBusy(null);
+      setSource(null);
+      setBusy(false);
       input.value = ""; // choosing the same photo again still counts
     }
   }
 
-  const button = (source: Source, label: string, Icon: typeof CameraIcon, ref: React.RefObject<HTMLInputElement | null>) => (
-    <button type="button" className={s.btn} disabled={busy != null} aria-busy={busy === source || undefined}
+  const button = (from: Source, label: string, Icon: typeof CameraIcon, ref: React.RefObject<HTMLInputElement | null>) => (
+    <button type="button" className={s.btn} disabled={busy} aria-busy={source === from || undefined}
       onClick={() => ref.current?.click()}>
-      {busy === source ? (
+      {source === from ? (
         <span aria-hidden className={`pointer-events-none shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent ${s.icon}`} />
       ) : (
         <Icon className={s.icon} />
       )}
-      <span className={`pointer-events-none min-w-0 ${s.label}`}>{busy === source ? "Adding photo…" : label}</span>
+      <span className={`pointer-events-none min-w-0 ${s.label}`}>{source === from ? "Adding photo…" : label}</span>
     </button>
   );
 
@@ -89,18 +108,111 @@ export function PhotoPickerButtons({ recipe, onDone, look, cameraLabel = "Take p
         aria-label={`Take a photo for ${recipe.title}`} onChange={(e) => picked("camera", e.currentTarget)} />
       <input ref={gallery} type="file" accept="image/*" hidden tabIndex={-1}
         aria-label={`Choose a photo for ${recipe.title}`} onChange={(e) => picked("gallery", e.currentTarget)} />
-      {error &&
-        createPortal(
-          <div role="alert"
-            className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-lg items-start gap-3 rounded-2xl bg-ink p-4 text-paper shadow-xl">
-            <CameraIcon className="mt-0.5 size-5" />
-            <p className="flex-1">{error}</p>
-            <button type="button" className="tap -my-2 -mr-2 px-3 font-semibold underline" onClick={() => setError(null)}>
+    </>
+  );
+}
+
+/*
+ * The progress panel has its own little React root on <body>, so it stays up (showing "Done" and the
+ * timings) even when the buttons that started it are swapped for the new photo.
+ */
+let panelRoot: Root | null = null;
+let hideTimer: number | undefined;
+function showStatus(status: Status) {
+  if (!panelRoot) {
+    const el = document.createElement("div");
+    document.body.append(el);
+    panelRoot = createRoot(el);
+  }
+  window.clearTimeout(hideTimer);
+  // "Done" stays up a few seconds so the timings can be read, then tidies itself away.
+  if (status.kind === "done") hideTimer = window.setTimeout(() => showStatus({ kind: "idle" }), 6000);
+  panelRoot.render(status.kind === "idle" ? null : <ProgressPanel status={status} onClose={() => showStatus({ kind: "idle" })} />);
+}
+
+function ProgressPanel({ status, onClose }: { status: Exclude<Status, { kind: "idle" }>; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const current = status.kind === "working" ? status.progress.stage : status.kind === "done" ? "done" : null;
+  const order = ["reading", "shrinking", "uploading", "saving", "done"];
+  const at = current ? order.indexOf(current) : -1;
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Older browsers: select a hidden textarea and copy that.
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.append(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(true);
+  }
+
+  return (
+    <div
+      role={status.kind === "failed" ? "alert" : "status"}
+      aria-live="polite"
+      className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-lg rounded-2xl bg-ink p-4 text-paper shadow-xl"
+    >
+      {status.kind === "failed" ? (
+        <>
+          <p className="flex items-start gap-2 font-semibold">
+            <CameraIcon className="mt-0.5 size-5" /> {status.message}
+          </p>
+          {status.details && (
+            <pre className="mt-2 max-h-32 overflow-auto rounded-lg bg-paper/10 p-2 text-xs whitespace-pre-wrap text-paper/80">
+              {status.details}
+            </pre>
+          )}
+          <div className="mt-3 flex gap-2">
+            <button type="button" className="tap flex-1 rounded-xl bg-paper px-4 font-semibold text-ink"
+              onClick={() => copy(`${status.message}\n\n${status.details}`)}>
+              {copied ? "Copied ✓" : "Copy details"}
+            </button>
+            <button type="button" className="tap rounded-xl border border-paper/40 px-5 font-semibold" onClick={onClose}>
               OK
             </button>
-          </div>,
-          document.body,
-        )}
-    </>
+          </div>
+        </>
+      ) : (
+        <>
+          <ol className="space-y-1.5">
+            {STEPS.map(([key, label], i) => {
+              const state = at > i ? "done" : at === i ? "now" : "later";
+              const p = status.kind === "working" && key === "uploading" ? status.progress : null;
+              return (
+                <li key={key} className={`flex items-center gap-2 ${state === "later" ? "text-paper/45" : ""}`}>
+                  <span aria-hidden className="grid size-5 shrink-0 place-items-center">
+                    {state === "done" ? "✓" : state === "now" ? (
+                      <span className="size-4 animate-spin rounded-full border-2 border-paper border-t-transparent" />
+                    ) : "·"}
+                  </span>
+                  <span className="font-semibold">{label}{state === "now" ? "…" : ""}</span>
+                  {p && state === "now" && (
+                    <span className="ml-auto tabular-nums">
+                      {p.attempt === 2 && <span className="mr-2 text-paper/70">retrying</span>}
+                      {p.percent ?? 0}%
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          {status.kind === "working" && status.progress.stage === "uploading" && (
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-paper/20" aria-hidden>
+              <div className="h-full rounded-full bg-paper transition-[width]" style={{ width: `${status.progress.percent ?? 0}%` }} />
+            </div>
+          )}
+          {status.kind === "done" && (
+            <p className="mt-2 text-sm text-paper/80">
+              <strong className="text-paper">Done</strong> in {(status.timings.totalMs / 1000).toFixed(1)} s — {timingLine(status.timings)}
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 }

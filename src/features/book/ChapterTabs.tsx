@@ -1,4 +1,6 @@
+import { Link } from "react-router";
 import type { Chapter } from "../../lib/types";
+import { DungeonDoorIcon } from "../../components/DungeonDoorIcon";
 
 /** True when a #RRGGBB colour is dark enough to need light text on top. */
 function isDark(hex: string): boolean {
@@ -40,6 +42,14 @@ export function ChapterChips({ chapters, firstPage, activeChapterId, onSelect }:
           </button>
         );
       })}
+      <Link
+        to="/dungeon"
+        aria-label="The Dungeon: recipes sent away"
+        className="tap flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-[#4A3F5C]/50 px-4 text-base font-semibold whitespace-nowrap text-[#4A3F5C]"
+      >
+        <DungeonDoorIcon className="size-5" />
+        Dungeon
+      </Link>
     </nav>
   );
 }
@@ -67,6 +77,14 @@ export function ChapterEdgeTabs({ chapters, firstPage, activeChapterId, onSelect
           </button>
         );
       })}
+      <Link
+        to="/dungeon"
+        aria-label="The Dungeon: recipes sent away"
+        className="tap mt-2 flex -translate-x-1.5 items-center gap-2 rounded-r-xl border border-l-0 border-dashed border-[#4A3F5C]/50 bg-paper/60 py-2 pr-3 pl-4 text-base font-semibold text-[#4A3F5C] transition-all hover:translate-x-0"
+      >
+        <DungeonDoorIcon className="size-5" />
+        Dungeon
+      </Link>
     </nav>
   );
 }

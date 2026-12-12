@@ -3,6 +3,8 @@ import { Link, useBlocker, useNavigate, useParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import { pickableChapters } from "../../lib/chapters";
+import { ChapterPicker } from "../../components/ChapterPicker";
+import { DungeonDoorIcon } from "../../components/DungeonDoorIcon";
 import type { Chapter, Ingredient, RecipeRow, Step } from "../../lib/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RatingsProvider } from "../ratings/RatingsProvider";
@@ -132,6 +134,10 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmBanish, setConfirmBanish] = useState(false);
+  const [banishing, setBanishing] = useState(false);
+  const [reason, setReason] = useState("");
+  const [inDungeon, setInDungeon] = useState(!!recipe.dungeon_at);
   // Set just before we navigate away on purpose (after saving or deleting) so the guard lets us go.
   const leaving = useRef(false);
 
@@ -169,6 +175,43 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
     if (error) return setError(`Couldn't save: ${error.message}`);
     leaving.current = true;
     navigate(`/book/${recipe.id}`);
+  }
+
+  /** Send to the Dungeon: hides the recipe from the book but keeps everything. Unsaved edits are saved with it. */
+  async function banish() {
+    const row = dirty ? toRow(d) : {};
+    if (dirty && !(row as ReturnType<typeof toRow>).title) {
+      setConfirmBanish(false);
+      return setError("The recipe needs a title.");
+    }
+    setBanishing(true);
+    const { data: auth } = await supabase.auth.getUser();
+    const { error } = await supabase
+      .from("recipes")
+      .update({ ...row, dungeon_at: new Date().toISOString(), dungeon_reason: reason.trim() || null, dungeon_by: auth.user?.id ?? null })
+      .eq("id", recipe.id)
+      .select("id")
+      .single();
+    setBanishing(false);
+    if (error) {
+      setConfirmBanish(false);
+      return setError(`Couldn't send it to the Dungeon: ${error.message}`);
+    }
+    leaving.current = true;
+    navigate("/dungeon", { replace: true });
+  }
+
+  async function resurrect() {
+    setBanishing(true);
+    const { error } = await supabase
+      .from("recipes")
+      .update({ dungeon_at: null, dungeon_reason: null, dungeon_by: null })
+      .eq("id", recipe.id)
+      .select("id")
+      .single();
+    setBanishing(false);
+    if (error) return setError(`Couldn't resurrect it: ${error.message}`);
+    setInDungeon(false);
   }
 
   async function deleteRecipe() {
@@ -227,27 +270,7 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
 
       {/* Chapter */}
       <Section title="Chapter">
-        <div role="radiogroup" aria-label="Chapter" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {[{ id: "", name: "No chapter", colour: "transparent" }, ...choices].map((c) => {
-            const on = d.chapter_id === c.id;
-            return (
-              <button
-                key={c.id || "none"}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => set("chapter_id", c.id)}
-                className={`tap flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-left font-semibold ${
-                  on ? "border-accent bg-accent/10 text-ink" : "border-rule bg-white/50 text-ink-soft hover:bg-paper-deep"
-                }`}
-              >
-                <span aria-hidden className="size-4 shrink-0 rounded-full border border-rule" style={{ background: c.colour }} />
-                <span className="min-w-0">{c.name}</span>
-                {on && <span aria-hidden className="ml-auto text-accent">✓</span>}
-              </button>
-            );
-          })}
-        </div>
+        <ChapterPicker chapters={choices} value={d.chapter_id} onChange={(id) => set("chapter_id", id)} allowNone />
         <p className="text-sm text-ink-soft">
           Family Favourites fills itself: every recipe the family rates 4★ or more on average shows there too.
           {wasInAutoChapter && " This recipe was filed under Family Favourites — pick its real chapter."}
@@ -336,13 +359,37 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
         <FamilyRatings recipeId={recipe.id} />
       </Section>
 
-      {/* Delete */}
-      <Section title="Delete">
-        <p className="text-sm text-ink-soft">Removes the recipe, its ratings, notes and history for everyone.</p>
-        <button type="button" className="btn w-full border-2 border-[#B42318] text-[#B42318] hover:bg-[#B42318]/10 sm:w-auto"
-          onClick={() => setConfirmDelete(true)}>
-          Delete this recipe
-        </button>
+      {/* Dungeon (the friendly choice) and Delete (the permanent one) */}
+      <Section title="Not a keeper?">
+        {inDungeon ? (
+          <div className="rounded-2xl border-2 border-[#4A3F5C]/30 bg-[#4A3F5C]/8 p-4">
+            <p className="flex items-center gap-2 font-semibold text-ink">
+              <DungeonDoorIcon className="size-6 text-[#4A3F5C]" /> This recipe is in the Dungeon
+            </p>
+            {recipe.dungeon_reason && <p className="mt-1 text-ink-soft">“{recipe.dungeon_reason}”</p>}
+            <button type="button" className="btn-primary mt-3 w-full sm:w-auto" disabled={banishing} onClick={resurrect}>
+              {banishing ? "Resurrecting…" : "Resurrect — put it back in the book"}
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-2xl border-2 border-[#4A3F5C]/30 bg-[#4A3F5C]/8 p-4">
+            <p className="text-ink">
+              <strong>Send it to the Dungeon</strong> to hide it from the book. Its ingredients, notes, ratings, photos and
+              history are all kept, and you can resurrect it any time.
+            </p>
+            <button type="button" className="btn mt-3 w-full gap-2 bg-[#4A3F5C] text-lg text-paper hover:bg-[#3A3149] sm:w-auto"
+              onClick={() => setConfirmBanish(true)}>
+              <DungeonDoorIcon className="size-6" /> Send to the Dungeon
+            </button>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2">
+          <button type="button" className="tap px-1 text-sm font-semibold text-[#B42318] underline underline-offset-4"
+            onClick={() => setConfirmDelete(true)}>
+            Delete this recipe forever
+          </button>
+          <span className="text-sm text-ink-soft">Removes it, its ratings, notes and history for everyone.</span>
+        </div>
       </Section>
 
       {/* Sticky save bar */}
@@ -366,6 +413,24 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
         >
           <p className="font-semibold text-ink">Are you sure? This can't be undone.</p>
           <p>The recipe, the family's ratings and comments, its notes and its history will all be removed.</p>
+        </ConfirmDialog>
+      )}
+
+      {confirmBanish && (
+        <ConfirmDialog
+          title={`Send “${recipe.title}” to the Dungeon?`}
+          confirmLabel="Send to the Dungeon"
+          cancelLabel="Cancel"
+          busy={banishing}
+          onConfirm={banish}
+          onCancel={() => setConfirmBanish(false)}
+        >
+          <p>It disappears from the book, its chapter and Family Favourites. Everything is kept, and you can resurrect it from the Dungeon door at the end of the chapter tabs.</p>
+          {dirty && <p className="font-semibold text-ink">Your unsaved changes will be saved too.</p>}
+          <label htmlFor="dungeon-reason" className="label mt-2 block">Why? (optional)</label>
+          <input id="dungeon-reason" className="field" maxLength={140} placeholder="e.g. Nomi: too spicy"
+            value={reason} onChange={(e) => setReason(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); banish(); } }} />
         </ConfirmDialog>
       )}
 

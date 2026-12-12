@@ -84,6 +84,10 @@ create table recipes (
   tags text[] not null default '{}',
   hero_image_path text,
   first_made_on date,
+  -- The Dungeon: set = hidden from the book (everything else is kept); empty = in the book
+  dungeon_at timestamptz,
+  dungeon_reason text check (dungeon_reason is null or char_length(dungeon_reason) <= 140),
+  dungeon_by uuid references profiles(id) on delete set null,
   schema_version int not null default 1,
   created_by uuid references profiles(id),
   created_at timestamptz not null default now(),
@@ -168,6 +172,11 @@ create table active_timers (
 create or replace function recipes_before_update() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  -- Saves that only send a recipe to / bring it back from the Dungeon make no history entry
+  if (to_jsonb(old) - 'dungeon_at' - 'dungeon_reason' - 'dungeon_by' - 'updated_at')
+     = (to_jsonb(new) - 'dungeon_at' - 'dungeon_reason' - 'dungeon_by' - 'updated_at') then
+    return new;
+  end if;
   insert into recipe_versions (recipe_id, version_n, snapshot, changed_by)
   values (old.id,
           coalesce((select max(version_n) from recipe_versions where recipe_id = old.id), 0) + 1,

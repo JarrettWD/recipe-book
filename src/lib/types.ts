@@ -61,6 +61,10 @@ export interface RecipeRow {
   created_at: string;
   updated_at?: string;
   created_by?: string | null;
+  /** Set while the recipe is in the Dungeon (hidden from the book); null otherwise. */
+  dungeon_at?: string | null;
+  dungeon_reason?: string | null;
+  dungeon_by?: string | null;
 }
 
 export interface BookRecipe extends RecipeRow {

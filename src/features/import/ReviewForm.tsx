@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { Chapter, Extraction, Ingredient, Step } from "../../lib/types";
+import { ChapterPicker } from "../../components/ChapterPicker";
 
 export interface Draft {
   title: string;
@@ -37,9 +38,14 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
     steps: extraction.steps ?? [],
     tags: extraction.tags ?? [],
     notes: extraction.notes ?? "",
-    chapter_id: suggested?.id ?? "",
+    // Left empty on purpose: choosing the chapter is a required step, even when one is suggested.
+    chapter_id: "",
   });
   const [tagText, setTagText] = useState((extraction.tags ?? []).join(", "));
+  const [triedSave, setTriedSave] = useState(false);
+  const chapterRef = useRef<HTMLFieldSetElement>(null);
+  const hasChapter = chapters.some((c) => c.id === d.chapter_id);
+  const showChapterError = triedSave && !hasChapter;
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((prev) => ({ ...prev, [k]: v }));
   const setIng = (i: number, patch: Partial<Ingredient>) =>
@@ -49,6 +55,12 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (!hasChapter) {
+      setTriedSave(true);
+      chapterRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      chapterRef.current?.focus({ preventScroll: true });
+      return;
+    }
     onSave({ ...d, tags: tagText.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) });
   }
 
@@ -93,17 +105,27 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
             <input id="title" required className="field font-display text-xl" value={d.title}
               onChange={(e) => set("title", e.target.value)} />
           </div>
-          <div>
-            <label className="label" htmlFor="chapter">Chapter</label>
-            <select id="chapter" className="field" value={d.chapter_id} onChange={(e) => set("chapter_id", e.target.value)}>
-              <option value="">— No chapter —</option>
-              {chapters.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}{c.id === suggested?.id ? " (suggested)" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
+          <fieldset ref={chapterRef} tabIndex={-1} className="space-y-2 outline-none">
+            <legend className="text-xl font-semibold">
+              Chapter <span className="text-base font-normal text-[#B42318]">(required)</span>
+            </legend>
+            <p id="chapter-hint" className={`text-sm ${showChapterError ? "font-semibold text-[#B42318]" : "text-ink-soft"}`}>
+              {showChapterError
+                ? "Pick a chapter before saving."
+                : suggested
+                  ? `Tap the chapter this recipe belongs in. “${suggested.name}” is a suggestion.`
+                  : "Tap the chapter this recipe belongs in."}{" "}
+              Family Favourites fills itself from the family's ratings.
+            </p>
+            <ChapterPicker
+              chapters={chapters}
+              value={d.chapter_id}
+              onChange={(id) => { set("chapter_id", id); setTriedSave(false); }}
+              suggestedId={suggested?.id}
+              invalid={showChapterError}
+              describedBy="chapter-hint"
+            />
+          </fieldset>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {([["servings", "Serves"], ["prep_min", "Prep (min)"], ["cook_min", "Cook (min)"], ["total_min", "Total (min)"]] as const).map(
               ([k, label]) => (
@@ -184,9 +206,13 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
         </section>
 
         <div className="sticky bottom-0 -mx-4 flex gap-3 border-t border-rule bg-paper/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0">
-          <button type="submit" className="btn-primary flex-1 text-lg sm:flex-none" disabled={saving}>
+          <button type="submit" aria-describedby={hasChapter ? undefined : "save-needs-chapter"}
+            className={`btn-primary flex-1 text-lg sm:flex-none ${hasChapter ? "" : "opacity-60"}`} disabled={saving}>
             {saving ? "Saving…" : "Save to book"}
           </button>
+          {!hasChapter && (
+            <span id="save-needs-chapter" className="hidden self-center text-sm text-ink-soft sm:inline">Pick a chapter first</span>
+          )}
           <button type="button" className="btn-ghost" onClick={onCancel} disabled={saving}>Discard</button>
         </div>
       </div>

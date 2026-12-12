@@ -58,13 +58,14 @@ export function Component() {
 
   async function save(draft: Draft) {
     if (!profile || !extraction) return;
+    if (!chapters.some((c) => c.id === draft.chapter_id)) return setError("Pick a chapter before saving.");
     setStatus("saving");
     setError(null);
     const { data: recipe, error: recipeErr } = await supabase
       .from("recipes")
       .insert({
         household_id: profile.household_id,
-        chapter_id: draft.chapter_id || null,
+        chapter_id: draft.chapter_id,
         title: draft.title.trim(),
         servings: draft.servings,
         prep_min: draft.prep_min,

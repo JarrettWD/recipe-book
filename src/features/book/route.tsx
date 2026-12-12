@@ -45,7 +45,8 @@ function Book() {
         supabase
           .from("recipes")
           .select("*, chapters(*), family_notes(id, body, created_at)")
-          .is("parent_recipe_id", null),
+          .is("parent_recipe_id", null)
+          .is("dungeon_at", null), // Dungeon recipes stay out of the book (and Family Favourites)
       ]);
       if (ch.error || rc.error) {
         setError((ch.error ?? rc.error)!.message);

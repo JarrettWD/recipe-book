@@ -88,3 +88,15 @@
   .confetti { display: none; }
   .wheel-glow { animation: none; opacity: 0.3; }
 }
+/* Chef Moose dances on the winner card */
+@keyframes moose-dance {
+  0% { transform: rotate(-7deg) translateY(0); }
+  50% { transform: rotate(0deg) translateY(-12px); }
+  100% { transform: rotate(7deg) translateY(0); }
+}
+.moose-dance { transform-box: view-box; transform-origin: 150px 262px; animation: moose-dance 0.8s ease-in-out infinite alternate; }
+@keyframes moose-wave { from { transform: rotate(-20deg); } to { transform: rotate(16deg); } }
+.moose-wave { transform-box: view-box; transform-origin: 204px 128px; animation: moose-wave 0.4s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .moose-dance, .moose-wave { animation: none; }
+}

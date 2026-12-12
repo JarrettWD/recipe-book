@@ -7,15 +7,18 @@ import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsPr
 import { FAVOURITES_MIN_AVERAGE, pickableChapters } from "../../lib/chapters";
 import { minutes } from "../../lib/format";
 import type { Chapter, RecipeRow } from "../../lib/types";
-import { WheelIcon } from "../../components/WheelIcon";
+import { DancingMoose, MoosePointer } from "./Moose";
+import { setSoundOn, soundOn, tada, tick, wakeAudio } from "./sounds";
 
 /*
- * Spin for dinner: a prize wheel of recipes. Nothing is saved; it only reads the book.
+ * "What's for dinner?": a candy-coloured prize wheel of recipes, in the girls' design, with Chef
+ * Moose as the pointer. Nothing is saved; it only reads the book.
  * - Dungeon recipes (and variations) are never on it, same as the book.
  * - Up to 10 slices; with more matching recipes, 10 are picked at random (Shuffle picks again).
- * - Veto: once per spin, the result can be vetoed. It leaves the wheel (for this visit) and the
+ * - "Not tonight!" (the veto): once per spin, the result leaves the wheel (for this visit) and the
  *   wheel spins again straight away; that second result can't be vetoed. "Spin again" starts afresh.
- * - Reduced motion: the wheel jumps to the winner, with no spin, ticking pointer or confetti.
+ * - Sounds: a tick per slice (slowing with the wheel) and a ta-da; the mute button is remembered.
+ * - Reduced motion: no spin, wobble, dance or confetti; the winner shows at once.
  */
 
 type Choice = Pick<RecipeRow, "id" | "title" | "chapter_id" | "prep_min" | "cook_min" | "total_min" | "dungeon_at"> & {
@@ -27,6 +30,12 @@ const QUICK_MINUTES = 45;
 const SPIN_MS = 5200;
 /** A pause on the landed slice before the winner card pops up. */
 const REVEAL_MS = 450;
+const FONT_URL = "https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap";
+const FONT = "Fredoka, ui-rounded, system-ui, sans-serif";
+
+/** The girls' candy colours, in order round the wheel. */
+const CANDY = ["#FF4FA3", "#FFB703", "#2EC4B6", "#4CC9F0", "#9B5DE5"];
+const INK = "#3B1F4A";
 
 /** Minutes start to finish: the total if given, else prep + cook; null when the recipe doesn't say. */
 export function timeNeeded(r: Pick<RecipeRow, "prep_min" | "cook_min" | "total_min">): number | null {
@@ -35,21 +44,11 @@ export function timeNeeded(r: Pick<RecipeRow, "prep_min" | "cook_min" | "total_m
   return sum > 0 ? sum : null;
 }
 
-/** Slice colours from the book's own palette: terracotta, mustard, cocoa, peach, sage, cream, ember. */
-const SLICES = [
-  { bg: "#A4471F", fg: "#FBF6EC" },
-  { bg: "#E3B04B", fg: "#2A211C" },
-  { bg: "#5B4D43", fg: "#FBF6EC" },
-  { bg: "#EE9A72", fg: "#2A211C" },
-  { bg: "#6F8A4E", fg: "#FBF6EC" },
-  { bg: "#F3EADA", fg: "#2A211C" },
-  { bg: "#C2603A", fg: "#FBF6EC" },
-];
 /** Colour for slice i of n, so that no two neighbours match (not even the last and the first). */
 function sliceColour(i: number, n: number) {
-  let k = i % SLICES.length;
+  let k = i % CANDY.length;
   if (i === n - 1 && n > 1 && k === 0) k = 1;
-  return SLICES[k];
+  return CANDY[k];
 }
 
 function shuffled<T>(list: T[]): T[] {
@@ -61,6 +60,17 @@ function shuffled<T>(list: T[]): T[] {
   return a;
 }
 
+/** Loads Fredoka from Google Fonts the first time the wheel opens (the rest of the app doesn't need it). */
+function useFredoka() {
+  useEffect(() => {
+    if (document.querySelector(`link[href="${FONT_URL}"]`)) return;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = FONT_URL;
+    document.head.append(link);
+  }, []);
+}
+
 export function Component() {
   return (
     <RatingsProvider>
@@ -70,6 +80,7 @@ export function Component() {
 }
 
 function Spin() {
+  useFredoka();
   const { status: ratingsStatus, members, ratingsFor } = useRatings();
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [all, setAll] = useState<Choice[] | null>(null);
@@ -89,9 +100,12 @@ function Spin() {
   const [winner, setWinner] = useState<Choice | null>(null);
   const [vetoUsed, setVetoUsed] = useState(false);
   const [spinAfterVeto, setSpinAfterVeto] = useState(false);
+  const [sound, setSound] = useState(soundOn);
+  const soundRef = useRef(sound);
+  soundRef.current = sound;
   const timers = useRef<number[]>([]);
   const wheelRef = useRef<HTMLDivElement>(null);
-  const pointerRef = useRef<SVGSVGElement>(null);
+  const mooseRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
     (async () => {
@@ -139,10 +153,11 @@ function Spin() {
 
   function spin() {
     if (spinning || slices.length === 0) return;
+    if (soundRef.current) wakeAudio(); // sound may only start from a tap
     const n = slices.length;
     const i = Math.floor(Math.random() * n);
     const a = 360 / n;
-    // Land somewhere inside the slice (not always dead centre), with the slice's middle under the pointer.
+    // Land somewhere inside the slice (not always dead centre), with the slice's middle under the moose.
     const target = -((i + 0.5) * a + (Math.random() - 0.5) * a * 0.6);
     const delta = (((target - rotation) % 360) + 360) % 360;
     const turns = reduceMotion ? 0 : 360 * (5 + Math.floor(Math.random() * 2));
@@ -155,6 +170,7 @@ function Spin() {
       () => {
         setSpinning(false);
         setLanded(chosen);
+        if (soundRef.current) tada();
         if (!reduceMotion) navigator.vibrate?.([30, 50, 70]);
         later(() => setWinner(chosen), reduceMotion ? 0 : REVEAL_MS);
       },
@@ -171,8 +187,9 @@ function Spin() {
   }, [spinAfterVeto, slices]);
 
   function veto() {
-    if (!winner) return;
-    setVetoed((v) => [...v, winner]);
+    if (!landed) return;
+    if (soundRef.current) wakeAudio();
+    setVetoed((v) => [...v, landed]);
     setVetoUsed(true);
     setWinner(null);
     setLanded(null);
@@ -185,29 +202,37 @@ function Spin() {
     spin();
   }
 
-  // The pointer flicks each time a slice boundary passes under it.
+  function toggleSound() {
+    const on = !sound;
+    setSound(on);
+    setSoundOn(on);
+    if (on) wakeAudio();
+  }
+
+  // Each time a slice passes under the moose: a tick, and he wobbles. Both slow with the wheel.
   useEffect(() => {
     if (!spinning || reduceMotion || slices.length < 2) return;
     const a = 360 / slices.length;
     let last = -1;
     let raf = 0;
-    const tick = () => {
+    const step = () => {
       const el = wheelRef.current;
       if (el) {
         const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
         const deg = (Math.atan2(m.b, m.a) * 180) / Math.PI;
         const under = Math.floor(((((-deg) % 360) + 360) % 360) / a);
         if (last !== -1 && under !== last) {
-          pointerRef.current?.animate(
-            [{ transform: "rotate(-22deg)" }, { transform: "rotate(0deg)" }],
-            { duration: 140, easing: "ease-out" },
+          if (soundRef.current) tick();
+          mooseRef.current?.animate(
+            [{ transform: "rotate(-9deg)" }, { transform: "rotate(6deg)" }, { transform: "rotate(0deg)" }],
+            { duration: 220, easing: "ease-out" },
           );
         }
         last = under;
       }
-      raf = requestAnimationFrame(tick);
+      raf = requestAnimationFrame(step);
     };
-    raf = requestAnimationFrame(tick);
+    raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [spinning, reduceMotion, slices.length]);
 
@@ -216,35 +241,47 @@ function Spin() {
     setLanded(null);
   };
 
-  if (error) return <p role="alert" className="p-6 text-accent">Couldn't load the recipes: {error}</p>;
-  if (!all || ratingsStatus === "loading") return <p className="p-6 text-ink-soft">Getting the wheel ready…</p>;
+  const page = (body: React.ReactNode) => (
+    <div className="flex min-h-full flex-1 flex-col border-t-[10px] border-[#FF4FA3] bg-[#FFF0F7] text-[#3B1F4A]" style={{ fontFamily: FONT }}>
+      {body}
+    </div>
+  );
+
+  if (error) return page(<p role="alert" className="p-6 text-[#E0218A]">Couldn't load the recipes: {error}</p>);
+  if (!all || ratingsStatus === "loading") return page(<p className="p-6 text-lg">Getting the wheel ready…</p>);
 
   const anyFilter = !!chapterId || favOnly || quick;
-  const canVeto = !!winner && !vetoUsed && slices.length > 1;
-  const chip = (on: boolean) =>
-    `tap flex items-center gap-2 rounded-full border-2 px-4 text-base font-semibold transition-colors disabled:opacity-45 ${
-      on ? "border-ink bg-ink text-paper" : "border-rule bg-paper-deep/60 text-ink hover:bg-paper-deep"
+  const canVeto = !!landed && !spinning && !vetoUsed && slices.length > 1;
+  const chip = (on: boolean, ring: string) =>
+    `tap flex items-center gap-2 rounded-full border-2 px-3.5 text-[15px] font-semibold transition-colors sm:px-4 sm:text-base disabled:opacity-45 ${
+      on ? "border-[#FFD23F] bg-[#FFD23F]" : `bg-white ${ring} hover:bg-[#FFF7D6]`
     }`;
+  const link = "tap font-semibold text-[#E0218A] underline decoration-2 underline-offset-2";
 
-  return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col items-center px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
-      <h2 className="flex items-center gap-2 self-start text-3xl font-semibold sm:self-center">
-        <WheelIcon className="size-8 text-accent" /> Spin for dinner
+  return page(
+    <div className="mx-auto flex w-full max-w-4xl flex-col items-center px-4 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
+      <h2 className="text-center text-[2.1rem] leading-tight font-bold tracking-wide whitespace-nowrap text-[#E0218A] sm:text-5xl" style={{ fontFamily: FONT }}>
+        What's for dinner?
       </h2>
 
       {all.length === 0 ? (
         <div className="py-12 text-center">
-          <p className="text-ink-soft">There are no recipes in the book to spin yet.</p>
-          <Link to="/import" className="btn-primary mt-4">Import a recipe</Link>
+          <p className="text-lg">There are no recipes in the book to spin yet.</p>
+          <Link to="/import" className="tap mt-4 inline-flex items-center rounded-full bg-[#FF4FA3] px-6 text-lg font-bold text-white">
+            Import a recipe
+          </Link>
         </div>
       ) : (
         <>
           {/* Filters */}
-          <div className="mt-3 flex w-full flex-wrap items-end justify-center gap-2">
-            <label className="w-full sm:w-auto sm:min-w-52">
-              <span className="label">Chapter</span>
+          <div className="mt-3 flex w-full flex-wrap items-center justify-center gap-2">
+            <label>
+              <span className="sr-only">Chapter</span>
               <select
-                className="field"
+                className={`tap rounded-full border-2 px-3.5 text-[15px] font-semibold sm:px-4 sm:text-base ${
+                  chapterId ? "border-[#FFD23F] bg-[#FFD23F]" : "border-[#FFD23F] bg-white"
+                }`}
+                style={{ fontFamily: FONT }}
                 value={chapterId}
                 disabled={spinning}
                 onChange={(e) => {
@@ -260,7 +297,7 @@ function Spin() {
             </label>
             <button
               type="button"
-              className={chip(favOnly)}
+              className={`${chip(favOnly, "border-[#FF8CC6]")} max-sm:order-last`}
               aria-pressed={favOnly}
               disabled={spinning || ratingsStatus !== "ready"}
               title={ratingsStatus !== "ready" ? "Family ratings couldn't be loaded" : undefined}
@@ -273,7 +310,7 @@ function Spin() {
             </button>
             <button
               type="button"
-              className={chip(quick)}
+              className={chip(quick, "border-[#4CC9F0]")}
               aria-pressed={quick}
               disabled={spinning}
               onClick={() => {
@@ -286,12 +323,12 @@ function Spin() {
           </div>
 
           {/* What's on the wheel */}
-          <p className="mt-2 flex min-h-11 flex-wrap items-center justify-center gap-x-3 text-center text-ink-soft" aria-live="polite">
+          <p className="mt-1 flex min-h-11 flex-wrap items-center justify-center gap-x-3 text-center text-[#7A4E8C]" aria-live="polite">
             {pool.length === 0 ? (
               <>
-                <span>No recipes match{vetoed.length ? " (after vetoes)" : ""}.</span>
+                <span>No recipes match{vetoed.length ? " (after “Not tonight!”)" : ""}.</span>
                 {anyFilter && (
-                  <button type="button" className="tap font-semibold text-accent underline" onClick={() => {
+                  <button type="button" className={link} onClick={() => {
                     setChapterId(""); setFavOnly(false); setQuick(false); filtersChanged();
                   }}>
                     Clear filters
@@ -301,7 +338,7 @@ function Spin() {
             ) : pool.length > MAX_SLICES ? (
               <>
                 <span>{pool.length} recipes match · {MAX_SLICES} picked at random</span>
-                <button type="button" className="tap font-semibold text-accent underline" disabled={spinning}
+                <button type="button" className={link} disabled={spinning}
                   onClick={() => { setShuffleCount((s) => s + 1); filtersChanged(); }}>
                   Shuffle
                 </button>
@@ -311,62 +348,74 @@ function Spin() {
             )}
           </p>
 
-          {/* The wheel */}
-          <div className="relative mt-1 aspect-square w-[min(100%,calc(100svh-22rem),34rem)] min-w-64">
+          {/* The wheel, with Chef Moose on top. The box is the mockup's 480 × 560. */}
+          <div className="relative aspect-[480/560] w-[min(100%,calc((100svh-21.5rem)*0.857),33rem)] min-w-64">
             <div
               ref={wheelRef}
-              className="size-full"
+              className="absolute"
               style={{
+                left: "3.75%",
+                top: "19.29%",
+                width: "92.5%",
+                height: "79.29%",
                 transform: `rotate(${rotation}deg)`,
                 transition: spinning && !reduceMotion ? `transform ${SPIN_MS}ms cubic-bezier(0.12, 0.72, 0.08, 1)` : "none",
               }}
             >
-              <Wheel slices={slices} landedId={landed?.id ?? null} />
+              <CandyWheel slices={slices} landedId={landed?.id ?? null} />
             </div>
-            {/* Pointer at the top */}
-            <svg
-              ref={pointerRef}
-              aria-hidden
-              viewBox="0 0 40 48"
-              className="pointer-events-none absolute -top-3 left-1/2 w-[9%] min-w-7 -translate-x-1/2 drop-shadow"
-              style={{ transformOrigin: "50% 20%" }}
-            >
-              <path d="M4 4h32L20 44Z" fill="#2A211C" stroke="#FBF6EC" strokeWidth="3" strokeLinejoin="round" />
-            </svg>
-            {/* Middle button */}
+            <MoosePointer
+              ref={mooseRef}
+              className="absolute drop-shadow-md"
+              style={{ left: "25%", top: 0, width: "50%", height: "28.57%", transformOrigin: "50% 81%" }}
+            />
+            {/* The peppermint in the middle spins the wheel too */}
             <button
               type="button"
-              onClick={winner ? spinAgain : spin}
+              onClick={landed ? spinAgain : spin}
               disabled={spinning || slices.length === 0}
               aria-label="Spin the wheel"
-              className="absolute top-1/2 left-1/2 grid size-[21%] min-h-14 min-w-14 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-ink bg-paper font-display text-lg font-bold text-accent shadow-lg transition-transform active:scale-95 disabled:text-ink-soft sm:text-2xl"
+              className="absolute size-[19%] min-h-11 min-w-11 -translate-x-1/2 -translate-y-1/2 rounded-full"
+              style={{ left: "50%", top: "58.93%" }}
+            />
+          </div>
+
+          <div className="mt-4 flex w-full max-w-md flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              className="tap h-16 min-w-44 flex-1 rounded-full bg-[#FF4FA3] px-10 text-[1.65rem] font-bold tracking-wide text-white shadow-[0_6px_0_#C2187A] transition-transform active:translate-y-1 active:shadow-[0_2px_0_#C2187A] disabled:opacity-70"
+              style={{ fontFamily: FONT }}
+              onClick={landed ? spinAgain : spin}
+              disabled={spinning || slices.length === 0}
             >
-              {spinning ? "…" : "Spin"}
+              {spinning ? "Spinning…" : landed ? "SPIN AGAIN!" : "SPIN!"}
+            </button>
+            {landed && !winner && (
+              <NotTonight canVeto={canVeto} vetoUsed={vetoUsed} onVeto={veto} className="h-16 px-7 text-xl" />
+            )}
+            <button
+              type="button"
+              onClick={toggleSound}
+              aria-pressed={sound}
+              aria-label={sound ? "Sound on (tap to mute)" : "Sound off (tap to turn on)"}
+              title={sound ? "Mute" : "Turn sound on"}
+              className="tap grid size-12 shrink-0 place-items-center rounded-full border-2 border-[#FF8CC6] bg-white text-[#E0218A] hover:bg-[#FFE3F1]"
+            >
+              <SpeakerIcon on={sound} />
             </button>
           </div>
 
-          <button
-            type="button"
-            className="btn-cook mt-5 h-16 w-full max-w-md text-xl"
-            onClick={winner ? spinAgain : spin}
-            disabled={spinning || slices.length === 0}
-          >
-            <WheelIcon className={`size-7 ${spinning && !reduceMotion ? "animate-spin" : ""}`} />
-            {spinning ? "Spinning…" : landed ? "Spin again" : "Spin!"}
-          </button>
-
           {vetoed.length > 0 && (
-            <p className="mt-3 flex flex-wrap items-center justify-center gap-x-3 text-center text-ink-soft">
-              <span>Vetoed: {vetoed.map((v) => v.title).join(", ")}</span>
-              <button type="button" className="tap font-semibold text-accent underline" disabled={spinning}
-                onClick={() => { setVetoed([]); filtersChanged(); }}>
+            <p className="mt-3 flex flex-wrap items-center justify-center gap-x-3 text-center text-[#7A4E8C]">
+              <span>Not tonight: {vetoed.map((v) => v.title).join(", ")}</span>
+              <button type="button" className={link} disabled={spinning} onClick={() => { setVetoed([]); filtersChanged(); }}>
                 Put back
               </button>
             </p>
           )}
 
           <p className="sr-only" aria-live="assertive">
-            {spinning ? "Spinning…" : winner ? `The wheel picked ${winner.title}!` : ""}
+            {spinning ? "Spinning…" : winner ? `Ta-da! Tonight it's ${winner.title}!` : ""}
           </p>
         </>
       )}
@@ -382,74 +431,108 @@ function Spin() {
           onClose={() => setWinner(null)}
         />
       )}
-    </div>
+    </div>,
   );
 }
 
-/** The wheel itself: coloured slices with the recipe names reading out from the middle. */
-function Wheel({ slices, landedId }: { slices: Choice[]; landedId: string | null }) {
-  const R = 190;
+function NotTonight({ canVeto, vetoUsed, onVeto, className }: { canVeto: boolean; vetoUsed: boolean; onVeto: () => void; className: string }) {
+  return (
+    <button
+      type="button"
+      className={`tap rounded-full border-4 border-[#3DDC97] bg-white font-bold text-[#1E8C5E] hover:bg-[#E9FBF3] disabled:opacity-50 ${className}`}
+      style={{ fontFamily: FONT }}
+      onClick={onVeto}
+      disabled={!canVeto}
+    >
+      {vetoUsed ? "Already said no!" : "Not tonight!"}
+    </button>
+  );
+}
+
+function SpeakerIcon({ on }: { on: boolean }) {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z" fill="currentColor" />
+      {on ? <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /> : <path d="m16 9.5 5 5m0-5-5 5" />}
+    </svg>
+  );
+}
+
+/** The candy wheel: pink rim with candy dots, bright slices with white dividers, peppermint middle. */
+function CandyWheel({ slices, landedId }: { slices: Choice[]; landedId: string | null }) {
+  const R = 200;
   const n = slices.length;
   const a = n ? 360 / n : 360;
   const at = (r: number, deg: number) => {
     const t = (deg * Math.PI) / 180;
     return `${(r * Math.sin(t)).toFixed(2)} ${(-r * Math.cos(t)).toFixed(2)}`;
   };
-  // Names run from the rim to just outside the middle button, on up to two lines.
-  const fontSize = n <= 6 ? 15 : 14;
-  const lineChars = n <= 6 ? 13 : 14;
+  const slicePath = (start: number) =>
+    n === 1
+      ? `M0 ${-R}A${R} ${R} 0 1 1 0 ${R}A${R} ${R} 0 1 1 0 ${-R}Z`
+      : `M0 0 L${at(R, start)} A${R} ${R} 0 ${a > 180 ? 1 : 0} 1 ${at(R, start + a)} Z`;
+  // Up to 6 slices: names sit across the slice, like the mockup. More: they read out from the middle.
+  const across = n <= 6;
+  const fontSize = n <= 3 ? 24 : across ? 18 : 16;
+  const lineChars = n <= 3 ? 14 : across ? 13 : 11;
 
   return (
-    <svg viewBox="-200 -200 400 400" className="size-full drop-shadow-xl" role="img"
+    <svg viewBox="-222 -222 444 444" className="size-full drop-shadow-lg" role="img"
       aria-label={n ? `Wheel with ${n} recipes: ${slices.map((s) => s.title).join(", ")}` : "Empty wheel"}>
-      <circle r={R + 8} fill="#2A211C" />
-      {n === 0 && <circle r={R} fill="#F3EADA" />}
+      <circle r={222} fill="#FF8CC6" />
+      {Array.from({ length: 24 }, (_, i) => {
+        const t = (i * 15 * Math.PI) / 180;
+        return <circle key={i} cx={211 * Math.sin(t)} cy={-211 * Math.cos(t)} r="7" fill={i % 2 ? "#FFFFFF" : "#FFF3A3"} />;
+      })}
+      {n === 0 && <circle r={R} fill="#FFFFFF" />}
       {slices.map((s, i) => {
-        const c = sliceColour(i, n);
         const start = i * a;
         const mid = start + a / 2;
-        const flip = mid > 180; // left half: turn the text so it isn't upside down
+        const lines = wrapTitle(s.title, lineChars);
+        let transform: string;
+        let x = 0;
+        let anchor: "middle" | "start" | "end" = "middle";
+        if (across) {
+          const r = n === 1 ? R * 0.5 : R * 0.62;
+          const [px, py] = at(r, mid).split(" ");
+          transform = `translate(${px} ${py}) rotate(${mid > 90 && mid < 270 ? mid - 180 : mid})`;
+        } else {
+          const flip = mid > 180; // left half: turn the text so it isn't upside down
+          transform = `rotate(${flip ? mid + 90 : mid - 90})`;
+          x = flip ? -(R - 16) : R - 16;
+          anchor = flip ? "start" : "end";
+        }
         return (
           <g key={s.id}>
-            {n === 1 ? (
-              <circle r={R} fill={c.bg} />
-            ) : (
-              <path d={`M0 0 L${at(R, start)} A${R} ${R} 0 ${a > 180 ? 1 : 0} 1 ${at(R, start + a)} Z`} fill={c.bg} stroke="#2A211C" strokeWidth="1.5" />
-            )}
-            {landedId === s.id && (
-              <path d={n === 1 ? `M0 ${-R}A${R} ${R} 0 1 1 0 ${R}A${R} ${R} 0 1 1 0 ${-R}Z` : `M0 0 L${at(R, start)} A${R} ${R} 0 ${a > 180 ? 1 : 0} 1 ${at(R, start + a)} Z`}
-                fill="#FFFFFF" className="wheel-glow" />
-            )}
-            <g transform={`rotate(${flip ? mid + 90 : mid - 90})`}>
-              {(() => {
-                const lines = wrapTitle(s.title, lineChars);
-                return (
-                  <text
-                    textAnchor={flip ? "start" : "end"}
-                    dominantBaseline="central"
-                    fill={c.fg}
-                    fontSize={fontSize}
-                    fontWeight={700}
-                    fontFamily="Inter Variable, system-ui, sans-serif"
-                  >
-                    {lines.map((line, k) => (
-                      <tspan key={k} x={flip ? -(R - 14) : R - 14}
-                        y={(k - (lines.length - 1) / 2) * fontSize * 1.1}>
-                        {line}
-                      </tspan>
-                    ))}
-                  </text>
-                );
-              })()}
-            </g>
+            <path d={slicePath(start)} fill={sliceColour(i, n)} stroke="#FFFFFF" strokeWidth={n === 1 ? 0 : 4} strokeLinejoin="round" />
+            {landedId === s.id && <path d={slicePath(start)} fill="#FFFFFF" className="wheel-glow" />}
+            <text
+              transform={transform}
+              textAnchor={anchor}
+              dominantBaseline="central"
+              fill="#FFFFFF"
+              stroke={INK}
+              strokeWidth={3.2}
+              strokeLinejoin="round"
+              paintOrder="stroke"
+              fontSize={fontSize}
+              fontWeight={600}
+              fontFamily={FONT}
+            >
+              {lines.map((line, k) => (
+                <tspan key={k} x={x} y={(k - (lines.length - 1) / 2) * fontSize * 1.12}>
+                  {line}
+                </tspan>
+              ))}
+            </text>
           </g>
         );
       })}
-      {/* Pegs round the rim */}
-      {n > 1 && slices.map((s, i) => {
-        const t = (i * a * Math.PI) / 180;
-        return <circle key={`peg-${s.id}`} cx={(R + 1) * Math.sin(t)} cy={-(R + 1) * Math.cos(t)} r="4" fill="#FBF6EC" stroke="#2A211C" strokeWidth="1.5" />;
-      })}
+      {/* Red-and-white peppermint swirl */}
+      <circle r={44} fill="#FFFFFF" stroke="#FFFFFF" strokeWidth={6} />
+      <circle r={19} fill="none" stroke="#E63946" strokeWidth={38} strokeDasharray="9.95 9.95" />
+      <circle r={40} fill="none" stroke="#FFFFFF" strokeWidth={4} />
+      <circle r={44} fill="none" stroke="#FFD1E6" strokeWidth={2} />
     </svg>
   );
 }
@@ -460,6 +543,7 @@ function wrapTitle(title: string, max: number): string[] {
   const words = title.replace(/\s+-\s+/g, " – ").split(/\s+/);
   const lines: string[] = [];
   let line = "";
+  let used = 0;
   for (const w of words) {
     if (!line) line = w;
     else if (`${line} ${w}`.length <= max) line += ` ${w}`;
@@ -468,17 +552,22 @@ function wrapTitle(title: string, max: number): string[] {
       line = w;
       if (lines.length === 2) break;
     }
+    used++;
   }
   if (lines.length < 2 && line) lines.push(line);
-  else if (lines.length === 2 && words.join(" ").length > lines.join(" ").length) lines[1] = `${lines[1]} …`;
-  return lines.slice(0, 2).map((l, i) => (i === 1 && l.endsWith(" …") ? cut(l.slice(0, -2)).replace(/…?$/, "…") : cut(l)));
+  const out = lines.slice(0, 2).map(cut);
+  // Words left over: show that the name carries on.
+  if (used < words.length && out.length === 2 && !out[1].endsWith("…")) {
+    out[1] = out[1].length >= max ? `${out[1].slice(0, max - 1).trimEnd()}…` : `${out[1]}…`;
+  }
+  return out;
 }
 
-const CONFETTI =Array.from({ length: 44 }, (_, i) => ({
-  x: Math.round(Math.cos((i / 44) * Math.PI * 2) * (90 + ((i * 37) % 120))),
-  y: Math.round(Math.sin((i / 44) * Math.PI * 2) * (70 + ((i * 53) % 110)) + 80),
+const CONFETTI = Array.from({ length: 48 }, (_, i) => ({
+  x: Math.round(Math.cos((i / 48) * Math.PI * 2) * (100 + ((i * 37) % 120))),
+  y: Math.round(Math.sin((i / 48) * Math.PI * 2) * (80 + ((i * 53) % 110)) + 90),
   r: (i * 73) % 540,
-  colour: SLICES[i % SLICES.length].bg === "#F3EADA" ? "#E3B04B" : SLICES[i % SLICES.length].bg,
+  colour: [...CANDY, "#FFD23F", "#3DDC97"][i % 7],
   delay: (i % 6) * 30,
   round: i % 3 === 0,
 }));
@@ -503,16 +592,19 @@ function WinnerCard(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const pill = "tap inline-flex h-14 items-center justify-center rounded-full px-6 text-lg font-semibold";
+
   return createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/45 p-4" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-[#3B1F4A]/40 p-3" onClick={(e) => e.target === e.currentTarget && onClose()}
+      style={{ fontFamily: FONT }}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="winner-title"
-        className={`relative w-full max-w-md rounded-3xl border-4 border-accent bg-paper p-6 text-center shadow-2xl ${celebrate ? "pop-in" : ""}`}
+        className={`relative m-auto w-full max-w-md rounded-[28px] border-[6px] border-dashed border-[#FFD23F] bg-white px-5 pt-5 pb-5 text-center text-[#3B1F4A] shadow-2xl ${celebrate ? "pop-in" : ""}`}
       >
         {celebrate && (
-          <div aria-hidden className="pointer-events-none absolute top-6 left-1/2">
+          <div aria-hidden className="pointer-events-none absolute top-1/3 left-1/2">
             {CONFETTI.map((c, i) => (
               <span
                 key={i}
@@ -522,40 +614,36 @@ function WinnerCard(props: {
             ))}
           </div>
         )}
-        <button type="button" onClick={onClose} aria-label="Close" className="tap absolute top-2 right-2 grid place-items-center rounded-full text-2xl text-ink-soft hover:bg-paper-deep">
+        <button type="button" onClick={onClose} aria-label="Close" className="tap absolute top-1.5 right-1.5 grid place-items-center rounded-full text-3xl text-[#7A4E8C] hover:bg-[#FFF0F7]">
           ×
         </button>
-        <p className="text-lg font-semibold text-ink-soft">🎉 Tonight's dinner is…</p>
-        <h3 id="winner-title" className="mt-2 font-display text-4xl leading-tight font-semibold text-balance text-ink sm:text-5xl">
-          {winner.title}
+        <p className="text-xl font-semibold text-[#9B5DE5]">Ta-da! Tonight it's…</p>
+        <h3 id="winner-title" className="mt-1 text-[2rem] leading-[1.05] font-bold text-balance text-[#E0218A] sm:text-5xl" style={{ fontFamily: FONT }}>
+          {winner.title}!
         </h3>
-        <p className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-ink-soft">
-          {winner.chapters && (
-            <span className="inline-flex items-center gap-2">
-              <span aria-hidden className="size-3 rounded-full" style={{ background: winner.chapters.colour }} />
-              {winner.chapters.name}
-            </span>
-          )}
-          {time && <span>⏱ {minutes(time)}</span>}
-        </p>
-        <div className="mt-6 grid gap-2">
-          <Link ref={openRef} to={`/book/${winner.id}`} className="btn-primary h-14 text-xl">
-            Open recipe
-          </Link>
+        {(winner.chapters || time) && (
+          <p className="mt-2 flex flex-wrap items-center justify-center gap-x-4 text-[#7A4E8C]">
+            {winner.chapters && (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden className="size-3 rounded-full" style={{ background: winner.chapters.colour }} />
+                {winner.chapters.name}
+              </span>
+            )}
+            {time && <span>⏱ {minutes(time)}</span>}
+          </p>
+        )}
+        <DancingMoose dance={celebrate} className="mx-auto mt-1 h-[clamp(7.5rem,22svh,15rem)] w-auto" />
+        <div className="mt-2 grid gap-2">
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" className="btn-ghost h-14 text-lg" onClick={onSpinAgain}>
+            <Link ref={openRef} to={`/book/${winner.id}`} className={`${pill} bg-[#9B5DE5] text-white hover:bg-[#8746d9]`}>
+              Open recipe
+            </Link>
+            <button type="button" className={`${pill} border-[3px] border-[#FF4FA3] bg-white text-[#E0218A] hover:bg-[#FFF0F7]`} onClick={onSpinAgain}>
               Spin again
             </button>
-            <button
-              type="button"
-              className="btn h-14 border-2 border-dashed border-[#4A3F5C]/60 text-lg text-[#4A3F5C] hover:bg-[#4A3F5C]/10"
-              onClick={onVeto}
-              disabled={!canVeto}
-            >
-              {vetoUsed ? "Veto used" : "Veto"}
-            </button>
           </div>
-          {canVeto && <p className="text-sm text-ink-soft">One veto per spin: it takes this off the wheel and spins again.</p>}
+          <NotTonight canVeto={canVeto} vetoUsed={vetoUsed} onVeto={onVeto} className="h-14 text-lg" />
+          {canVeto && <p className="text-sm text-[#7A4E8C]">One “Not tonight!” per spin: it takes this off the wheel and spins again.</p>}
         </div>
       </div>
     </div>,

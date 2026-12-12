@@ -1,0 +1,75 @@
+import { forwardRef } from "react";
+
+/*
+ * Chef Moose, from the girls' mockup ("What's for dinner? wheel"). Drawn as inline SVG so nothing
+ * extra is downloaded. Both drawings ignore taps.
+ */
+
+const ANTLER = "M206 64 C186 60 168 48 160 32 L150 38 L152 22 L140 30 L138 16 L128 28 C124 44 140 66 200 76 Z";
+
+/** His head in a chef's hat, with the red pointer under his chin. It sits on top of the wheel. */
+export const MoosePointer = forwardRef<SVGSVGElement, { className?: string; style?: React.CSSProperties }>(
+  function MoosePointer({ className, style }, ref) {
+    return (
+      <svg ref={ref} aria-hidden viewBox="120 0 240 160" className={`pointer-events-none ${className ?? ""}`} style={style}>
+        <path d={ANTLER} fill="#D9A86C" stroke="#8B5A2B" strokeWidth="2" />
+        <path transform="translate(480 0) scale(-1 1)" d={ANTLER} fill="#D9A86C" stroke="#8B5A2B" strokeWidth="2" />
+        <ellipse cx="240" cy="86" rx="38" ry="42" fill="#9A6234" />
+        <ellipse cx="240" cy="114" rx="30" ry="21" fill="#C98D5E" />
+        <ellipse cx="232" cy="113" rx="3.5" ry="2.5" fill="#4A2A12" />
+        <ellipse cx="248" cy="113" rx="3.5" ry="2.5" fill="#4A2A12" />
+        <path d="M228 123 Q240 131 252 123" fill="none" stroke="#4A2A12" strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx="226" cy="80" r="7" fill="#FFFFFF" />
+        <circle cx="254" cy="80" r="7" fill="#FFFFFF" />
+        <circle cx="227" cy="81" r="3.5" fill="#1B1B1B" />
+        <circle cx="255" cy="81" r="3.5" fill="#1B1B1B" />
+        <circle cx="216" cy="98" r="5" fill="#FF8CC6" opacity="0.7" />
+        <circle cx="264" cy="98" r="5" fill="#FF8CC6" opacity="0.7" />
+        <circle cx="220" cy="26" r="16" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
+        <circle cx="240" cy="18" r="19" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
+        <circle cx="260" cy="26" r="16" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
+        <rect x="212" y="32" width="56" height="18" rx="4" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
+        <path d="M229 132 L251 132 L240 156 Z" fill="#E63946" stroke="#FFFFFF" strokeWidth="3" strokeLinejoin="round" />
+      </svg>
+    );
+  },
+);
+
+const SMALL_ANTLER = "M126 64 C110 60 96 50 90 36 L82 42 L84 28 L74 34 L72 22 L64 32 C62 46 74 66 122 74 Z";
+
+/** The whole moose in an apron, dancing and waving a spoon (still when `dance` is false). */
+export function DancingMoose({ dance, className }: { dance: boolean; className?: string }) {
+  return (
+    <svg aria-hidden viewBox="0 0 300 270" className={`pointer-events-none ${className ?? ""}`}>
+      <g className={dance ? "moose-dance" : undefined}>
+        <path d="M96 128 C78 110 66 92 70 70" fill="none" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
+        <g className={dance ? "moose-wave" : undefined}>
+          <path d="M204 128 C222 110 236 96 240 74" fill="none" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
+          <path d="M240 74 L246 40" stroke="#8B8B8B" strokeWidth="6" strokeLinecap="round" />
+          <ellipse cx="247" cy="34" rx="9" ry="12" fill="#B0B0B0" />
+        </g>
+        <path d="M150 230 L126 262 M150 230 L176 262" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
+        <rect x="104" y="128" width="92" height="104" rx="38" fill="#9A6234" />
+        <path d="M116 140 H184 V214 C184 226 174 234 162 234 H138 C126 234 116 226 116 214 Z" fill="#FFFFFF" />
+        <path d="M136 140 V130 M164 140 V130" stroke="#FFFFFF" strokeWidth="5" />
+        <circle cx="150" cy="186" r="9" fill="#FF4FA3" />
+        <path d={SMALL_ANTLER} fill="#D9A86C" stroke="#8B5A2B" strokeWidth="2" />
+        <path transform="translate(300 0) scale(-1 1)" d={SMALL_ANTLER} fill="#D9A86C" stroke="#8B5A2B" strokeWidth="2" />
+        <ellipse cx="150" cy="88" rx="34" ry="38" fill="#9A6234" />
+        <ellipse cx="150" cy="113" rx="27" ry="19" fill="#C98D5E" />
+        <ellipse cx="143" cy="112" rx="3" ry="2.2" fill="#4A2A12" />
+        <ellipse cx="157" cy="112" rx="3" ry="2.2" fill="#4A2A12" />
+        <path d="M138 121 Q150 131 162 121" fill="#4A2A12" />
+        <path d="M131 82 Q137 76 143 82" fill="none" stroke="#1B1B1B" strokeWidth="3" strokeLinecap="round" />
+        <path d="M157 82 Q163 76 169 82" fill="none" stroke="#1B1B1B" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="128" cy="98" r="5" fill="#FF8CC6" opacity="0.7" />
+        <circle cx="172" cy="98" r="5" fill="#FF8CC6" opacity="0.7" />
+        <circle cx="132" cy="38" r="14" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
+        <circle cx="150" cy="30" r="17" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
+        <circle cx="168" cy="38" r="14" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
+        <rect x="124" y="44" width="52" height="16" rx="4" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
+      </g>
+      <path d="M52 96 q6 -8 12 0 M248 112 q6 -8 12 0" fill="none" stroke="#FF4FA3" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}

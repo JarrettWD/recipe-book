@@ -65,6 +65,9 @@ export interface RecipeRow {
   dungeon_at?: string | null;
   dungeon_reason?: string | null;
   dungeon_by?: string | null;
+  /** "Our result" photo: its place in the recipe-photos bucket, and when it was taken (or added). */
+  hero_image_path?: string | null;
+  hero_image_at?: string | null;
 }
 
 export interface BookRecipe extends RecipeRow {
@@ -72,6 +75,8 @@ export interface BookRecipe extends RecipeRow {
   family_notes: FamilyNote[];
   /** Set on the extra copy shown in Family Favourites: a unique key, and the recipe's own chapter. */
   favouriteCopy?: { key: string; homeChapter: Chapter | null };
+  /** Link to show the "Our result" photo (private bucket, so it's a signed link). */
+  heroUrl?: string;
 }
 
 /** A saved earlier version of a recipe (what it looked like before an edit). */

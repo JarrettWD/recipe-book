@@ -83,6 +83,7 @@ create table recipes (
   notes text,
   tags text[] not null default '{}',
   hero_image_path text,
+  hero_image_at timestamptz,  -- when the "Our result" photo was taken (or added)
   first_made_on date,
   -- The Dungeon: set = hidden from the book (everything else is kept); empty = in the book
   dungeon_at timestamptz,
@@ -172,9 +173,9 @@ create table active_timers (
 create or replace function recipes_before_update() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  -- Saves that only send a recipe to / bring it back from the Dungeon make no history entry
-  if (to_jsonb(old) - 'dungeon_at' - 'dungeon_reason' - 'dungeon_by' - 'updated_at')
-     = (to_jsonb(new) - 'dungeon_at' - 'dungeon_reason' - 'dungeon_by' - 'updated_at') then
+  -- Saves that only touch the Dungeon or the photo make no history entry
+  if (to_jsonb(old) - 'dungeon_at' - 'dungeon_reason' - 'dungeon_by' - 'hero_image_path' - 'hero_image_at' - 'updated_at')
+     = (to_jsonb(new) - 'dungeon_at' - 'dungeon_reason' - 'dungeon_by' - 'hero_image_path' - 'hero_image_at' - 'updated_at') then
     return new;
   end if;
   insert into recipe_versions (recipe_id, version_n, snapshot, changed_by)
@@ -273,6 +274,21 @@ create policy "family reads sources" on storage.objects for select
   using (bucket_id = 'recipe-sources' and (storage.foldername(name))[1] = my_household()::text);
 create policy "editors upload sources" on storage.objects for insert
   with check (bucket_id = 'recipe-sources' and can_edit() and (storage.foldername(name))[1] = my_household()::text);
+
+-- "Our result" photos: <household>/<recipe>/<time>.jpg. Family sees; owners/editors add, replace, delete.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('recipe-photos', 'recipe-photos', false, 5242880, array['image/jpeg'])
+on conflict (id) do nothing;
+
+create policy "family sees recipe photos" on storage.objects for select
+  using (bucket_id = 'recipe-photos' and (storage.foldername(name))[1] = my_household()::text);
+create policy "editors add recipe photos" on storage.objects for insert
+  with check (bucket_id = 'recipe-photos' and can_edit() and (storage.foldername(name))[1] = my_household()::text);
+create policy "editors change recipe photos" on storage.objects for update
+  using (bucket_id = 'recipe-photos' and can_edit() and (storage.foldername(name))[1] = my_household()::text)
+  with check (bucket_id = 'recipe-photos' and can_edit() and (storage.foldername(name))[1] = my_household()::text);
+create policy "editors delete recipe photos" on storage.objects for delete
+  using (bucket_id = 'recipe-photos' and can_edit() and (storage.foldername(name))[1] = my_household()::text);
 
 -- ───────────── Seed: household + default chapters ─────────────
 -- After you sign up in the app, run the block in SETUP.md Part 7 to link your login as owner.

@@ -5,6 +5,9 @@ import { canEdit, useAuth } from "../../lib/auth";
 import { pickableChapters } from "../../lib/chapters";
 import { ChapterPicker } from "../../components/ChapterPicker";
 import { DungeonDoorIcon } from "../../components/DungeonDoorIcon";
+import { CameraIcon } from "../../components/CameraIcon";
+import { PhotoPickerButton } from "../../components/PhotoPickerButton";
+import { deleteFiles, photoDate, photoLinks, removeRecipePhoto } from "../../lib/photos";
 import type { Chapter, Ingredient, RecipeRow, Step } from "../../lib/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RatingsProvider } from "../ratings/RatingsProvider";
@@ -216,12 +219,16 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
 
   async function deleteRecipe() {
     setDeleting(true);
-    const { data, error } = await supabase.from("recipes").delete().eq("id", recipe.id).select("id");
-    setDeleting(false);
+    const { data, error } = await supabase.from("recipes").delete().eq("id", recipe.id).select("id, hero_image_path");
     if (error || !data?.length) {
+      setDeleting(false);
       setConfirmDelete(false);
       return setError(`Couldn't delete: ${error?.message ?? "not allowed"}`);
     }
+    // Its photo goes too (the row said which file it had at the moment it was deleted).
+    const photo = (data[0] as { hero_image_path: string | null }).hero_image_path;
+    if (photo) await deleteFiles([photo]);
+    setDeleting(false);
     leaving.current = true;
     navigate("/book", { replace: true });
   }
@@ -266,6 +273,11 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
           <input id="tags" className="field" placeholder="chicken, quick, kids" value={d.tags}
             onChange={(e) => set("tags", e.target.value)} />
         </div>
+      </Section>
+
+      {/* "Our result" photo: saved straight away, separately from the Save button */}
+      <Section title="Our result photo">
+        <PhotoEditor recipe={recipe} onError={setError} />
       </Section>
 
       {/* Chapter */}
@@ -447,6 +459,96 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
         </ConfirmDialog>
       )}
     </form>
+  );
+}
+
+/** Add, Replace or Remove the "Our result" photo. Each change saves straight away. */
+function PhotoEditor({ recipe, onError }: { recipe: RecipeRow; onError: (msg: string | null) => void }) {
+  const [path, setPath] = useState(recipe.hero_image_path ?? null);
+  const [at, setAt] = useState(recipe.hero_image_at ?? null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const current = { ...recipe, hero_image_path: path };
+
+  useEffect(() => {
+    if (!path || url) return;
+    let live = true;
+    void photoLinks([path]).then((l) => live && setUrl(l[path] ?? null));
+    return () => {
+      live = false;
+    };
+  }, [path, url]);
+
+  const done = (p: { path: string; at: string; url: string }) => {
+    setPath(p.path);
+    setAt(p.at);
+    setUrl(p.url);
+    onError(null);
+  };
+
+  async function remove() {
+    setRemoving(true);
+    try {
+      await removeRecipePhoto(current);
+      setPath(null);
+      setAt(null);
+      setUrl(null);
+      setConfirmRemove(false);
+    } catch (e) {
+      setConfirmRemove(false);
+      onError((e as Error).message);
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  const BTN = "btn-ghost flex-1 gap-2 text-lg sm:flex-none";
+  return (
+    <>
+      <p className="text-sm text-ink-soft">
+        A photo of how ours turned out. It saves as soon as you pick it, and is shrunk first so it uploads quickly.
+      </p>
+      {path ? (
+        <div className="space-y-3">
+          <figure className="max-w-md">
+            <div className="aspect-[4/3] overflow-hidden rounded-xl border border-rule bg-paper-deep">
+              {url && <img src={url} alt={`Our ${recipe.title}`} className="size-full object-cover" />}
+            </div>
+            <figcaption className="pt-1 text-xs text-ink-soft">
+              <span className="font-semibold tracking-wider text-cook uppercase">Our result</span>
+              {at && <> · {photoDate(at)}</>}
+            </figcaption>
+          </figure>
+          <div className="flex flex-wrap gap-2">
+            <PhotoPickerButton recipe={current} onDone={done} className={BTN} busyLabel="Replacing…">
+              <CameraIcon /> Replace
+            </PhotoPickerButton>
+            <button type="button" className={`${BTN} text-[#B42318]`} onClick={() => setConfirmRemove(true)}>
+              Remove
+            </button>
+          </div>
+        </div>
+      ) : (
+        <PhotoPickerButton recipe={current} onDone={done}
+          className="tap flex h-24 w-full max-w-md flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-rule bg-paper-deep/40 text-lg font-semibold text-ink-soft hover:bg-paper-deep">
+          <CameraIcon className="size-8" /> Add our photo
+        </PhotoPickerButton>
+      )}
+      {confirmRemove && (
+        <ConfirmDialog
+          title="Remove the photo?"
+          confirmLabel="Remove photo"
+          cancelLabel="Keep it"
+          danger
+          busy={removing}
+          onConfirm={remove}
+          onCancel={() => setConfirmRemove(false)}
+        >
+          <p>The photo is deleted from the book. You can add a new one any time.</p>
+        </ConfirmDialog>
+      )}
+    </>
   );
 }
 

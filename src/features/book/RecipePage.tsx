@@ -4,6 +4,7 @@ import { ingredientLine, minutes } from "../../lib/format";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 import { ChapterLabel } from "./PageBlocks";
 import { EditLink } from "./EditLink";
+import { RecipePhoto } from "./RecipePhoto";
 
 interface Props {
   recipe: BookRecipe;
@@ -44,6 +45,8 @@ export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients
           </div>
         ))}
       </dl>
+
+      <RecipePhoto recipe={recipe} variant="phone" />
 
       {/* Ingredients */}
       <section className="mt-7">

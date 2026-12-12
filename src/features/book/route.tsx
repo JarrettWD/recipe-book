@@ -8,6 +8,8 @@ import { PaginatedBook, type PaginatedBookHandle } from "./PaginatedBook";
 import { PhonePager, type PagerHandle } from "./PhonePager";
 import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
 import { FAVOURITES_MIN_AVERAGE, favouritesChapter } from "../../lib/chapters";
+import { photoLinks } from "../../lib/photos";
+import { PhotoChange } from "./RecipePhoto";
 
 export function Component() {
   return (
@@ -53,9 +55,20 @@ function Book() {
         return;
       }
       setChapters((ch.data ?? []) as Chapter[]);
-      setOwn(((rc.data ?? []) as BookRecipe[]).sort(bookOrder));
+      const list = (rc.data ?? []) as BookRecipe[];
+      // Photos are private, so each needs a signed link (saved ones are reused, so they stay cached).
+      const paths = list.map((r) => r.hero_image_path).filter((p): p is string => !!p);
+      const links = paths.length ? await photoLinks(paths) : {};
+      setOwn(list.map((r) => (r.hero_image_path ? { ...r, heroUrl: links[r.hero_image_path] } : r)).sort(bookOrder));
     })();
   }, []);
+
+  // A photo added from a page: update that recipe (its Family Favourites copy follows).
+  const photoChanged = useCallback(
+    (id: string, photo: { hero_image_path: string; hero_image_at: string; heroUrl: string }) =>
+      setOwn((list) => list?.map((r) => (r.id === id ? { ...r, ...photo } : r)) ?? null),
+    [],
+  );
 
   // Family Favourites fills itself: every recipe the family rates 4★ or more on average gets a second
   // copy there, and stays in its own chapter too. The key only changes when the set of favourites
@@ -121,6 +134,8 @@ function Book() {
   const activeChapterId = current?.chapter_id ?? null;
   const tabProps = { chapters, firstPage, activeChapterId, onSelect: goTo };
 
+  // An arrow function made after the checks above, so TypeScript knows `recipes` is loaded here.
+  const view = () => {
   if (layout === "phone") {
     return (
       // Short screens: nothing here has a fixed height — the page scrolls and the chips scroll away.
@@ -173,4 +188,7 @@ function Book() {
       </div>
     </div>
   );
+  };
+
+  return <PhotoChange.Provider value={photoChanged}>{view()}</PhotoChange.Provider>;
 }

@@ -4,6 +4,7 @@ import { ingredientLine, minutes } from "../../lib/format";
 import { noteItems, type Block } from "./paginate";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 import { EditLink } from "./EditLink";
+import { RecipePhoto } from "./RecipePhoto";
 
 /*
  * The pieces a tablet/laptop book page is made of. Spacing uses padding only (no margins),
@@ -162,6 +163,8 @@ function Header({ recipe }: { recipe: BookRecipe }) {
           ))}
         </dl>
       </div>
+
+      <RecipePhoto recipe={recipe} variant="book" />
     </div>
   );
 }

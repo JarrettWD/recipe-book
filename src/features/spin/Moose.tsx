@@ -37,13 +37,25 @@ export const MoosePointer = forwardRef<SVGSVGElement, { className?: string; styl
 
 const SMALL_ANTLER = "M126 64 C110 60 96 50 90 36 L82 42 L84 28 L74 34 L72 22 L64 32 C62 46 74 66 122 74 Z";
 
-/** The whole moose in an apron, dancing and waving a spoon (still when `dance` is false). */
-export function DancingMoose({ dance, className }: { dance: boolean; className?: string }) {
+export type MooseMode = "still" | "dance" | "pose";
+
+/** The whole moose in an apron: still, dancing and waving a spoon, or striking a pose with both arms up. */
+export function DancingMoose({ mode, className }: { mode: MooseMode; className?: string }) {
+  const posed = mode === "pose";
   return (
-    <svg aria-hidden viewBox="0 0 300 270" className={`pointer-events-none ${className ?? ""}`}>
-      <g className={dance ? "moose-dance" : undefined}>
-        <path d="M96 128 C78 110 66 92 70 70" fill="none" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
-        <g className={dance ? "moose-wave" : undefined}>
+    <svg aria-hidden viewBox="0 0 300 270" className={`pointer-events-none overflow-visible ${className ?? ""}`} data-moose={mode}>
+      {posed && (
+        <g className="moose-stars" fill="#FFD23F" stroke="#FFB703" strokeWidth="1.5" strokeLinejoin="round">
+          {[[48, 40, 1], [258, 60, 0.8], [36, 150, 0.7], [270, 170, 0.9]].map(([x, y, s], i) => (
+            <path key={i} transform={`translate(${x} ${y}) scale(${s})`} d="M0 -14 L4 -4 L14 -3 L6 4 L9 14 L0 8 L-9 14 L-6 4 L-14 -3 L-4 -4 Z" />
+          ))}
+        </g>
+      )}
+      <g className={mode === "dance" ? "moose-dance" : posed ? "moose-pose" : undefined}>
+        <g className={`moose-arm-l ${posed ? "moose-up" : ""}`}>
+          <path d="M96 128 C78 110 66 92 70 70" fill="none" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
+        </g>
+        <g className={mode === "dance" ? "moose-wave" : `moose-arm-r ${posed ? "moose-up" : ""}`}>
           <path d="M204 128 C222 110 236 96 240 74" fill="none" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
           <path d="M240 74 L246 40" stroke="#8B8B8B" strokeWidth="6" strokeLinecap="round" />
           <ellipse cx="247" cy="34" rx="9" ry="12" fill="#B0B0B0" />

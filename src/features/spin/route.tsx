@@ -7,8 +7,9 @@ import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsPr
 import { FAVOURITES_MIN_AVERAGE, pickableChapters } from "../../lib/chapters";
 import { minutes } from "../../lib/format";
 import type { Chapter, RecipeRow } from "../../lib/types";
-import { DancingMoose, MoosePointer } from "./Moose";
-import { setSoundOn, soundOn, tada, tick, wakeAudio } from "./sounds";
+import { DancingMoose, MoosePointer, type MooseMode } from "./Moose";
+import { setSoundOn, soundOn, tick, wakeAudio } from "./sounds";
+import { chooseFanfare, chosenFanfare, FANFARES, fanfareTiming, playFanfare, stopFanfare, type FanfareId } from "./fanfares";
 
 /*
  * "What's for dinner?": a candy-coloured prize wheel of recipes, in the girls' design, with Chef
@@ -101,6 +102,9 @@ function Spin() {
   const [vetoUsed, setVetoUsed] = useState(false);
   const [spinAfterVeto, setSpinAfterVeto] = useState(false);
   const [sound, setSound] = useState(soundOn);
+  const [fanfare, setFanfare] = useState<FanfareId>(chosenFanfare);
+  const [picking, setPicking] = useState(false);
+  const fanfareStart = useRef(0);
   const soundRef = useRef(sound);
   soundRef.current = sound;
   const timers = useRef<number[]>([]);
@@ -154,6 +158,7 @@ function Spin() {
   function spin() {
     if (spinning || slices.length === 0) return;
     if (soundRef.current) wakeAudio(); // sound may only start from a tap
+    stopFanfare();
     const n = slices.length;
     const i = Math.floor(Math.random() * n);
     const a = 360 / n;
@@ -170,9 +175,13 @@ function Spin() {
       () => {
         setSpinning(false);
         setLanded(chosen);
-        if (soundRef.current) tada();
         if (!reduceMotion) navigator.vibrate?.([30, 50, 70]);
-        later(() => setWinner(chosen), reduceMotion ? 0 : REVEAL_MS);
+        // The card, the fanfare's first note and the moose's dance all start together.
+        later(() => {
+          fanfareStart.current = performance.now() + 30; // the fanfare's first note is scheduled 30 ms ahead
+          setWinner(chosen);
+          if (soundRef.current) playFanfare(fanfare);
+        }, reduceMotion ? 0 : REVEAL_MS);
       },
       reduceMotion ? 50 : SPIN_MS,
     );
@@ -403,6 +412,16 @@ function Spin() {
             >
               <SpeakerIcon on={sound} />
             </button>
+            <button
+              type="button"
+              onClick={() => setPicking(true)}
+              disabled={spinning}
+              aria-label="Pick our fanfare"
+              title="Pick our fanfare"
+              className="tap grid size-12 shrink-0 place-items-center rounded-full border-2 border-[#FF8CC6] bg-white text-[#E0218A] hover:bg-[#FFE3F1] disabled:opacity-50"
+            >
+              <GearIcon />
+            </button>
           </div>
 
           {vetoed.length > 0 && (
@@ -426,9 +445,26 @@ function Spin() {
           canVeto={canVeto}
           vetoUsed={vetoUsed}
           celebrate={!reduceMotion}
+          fanfare={fanfare}
+          fanfareStart={fanfareStart.current}
           onVeto={veto}
           onSpinAgain={spinAgain}
           onClose={() => setWinner(null)}
+        />
+      )}
+
+      {picking && (
+        <FanfarePicker
+          chosen={fanfare}
+          celebrate={!reduceMotion}
+          onChoose={(id) => {
+            setFanfare(id);
+            chooseFanfare(id);
+          }}
+          onClose={() => {
+            stopFanfare();
+            setPicking(false);
+          }}
         />
       )}
     </div>,
@@ -455,6 +491,104 @@ function SpeakerIcon({ on }: { on: boolean }) {
       <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z" fill="currentColor" />
       {on ? <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /> : <path d="m16 9.5 5 5m0-5-5 5" />}
     </svg>
+  );
+}
+
+function GearIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+    </svg>
+  );
+}
+
+/**
+ * Chef Moose's routine for one play of a fanfare: dance from the first note, pose on the final chord.
+ * It runs on the fanfare's timing whether or not the sound is on. Reduced motion: he stays still.
+ */
+function useMooseShow(run: number, id: FanfareId, celebrate: boolean, startedAt?: number): MooseMode {
+  const [mode, setMode] = useState<MooseMode>(celebrate && run ? "dance" : "still");
+  useEffect(() => {
+    if (!celebrate || !run) {
+      setMode("still");
+      return;
+    }
+    setMode("dance");
+    // Count from when the fanfare started (it may have begun a few frames before this screen drew).
+    const begun = startedAt ? performance.now() - startedAt : 0;
+    const t = window.setTimeout(() => setMode("pose"), Math.max(0, fanfareTiming(id).poseMs - begun));
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, id, celebrate]);
+  return mode;
+}
+
+/** "Pick our fanfare": play each one (with the moose doing his routine) and choose one for this device. */
+function FanfarePicker({ chosen, celebrate, onChoose, onClose }: {
+  chosen: FanfareId;
+  celebrate: boolean;
+  onChoose: (id: FanfareId) => void;
+  onClose: () => void;
+}) {
+  const [playing, setPlaying] = useState<FanfareId>(chosen);
+  const [run, setRun] = useState(0);
+  const startedAt = useRef(0);
+  const mode = useMooseShow(run, playing, celebrate, startedAt.current);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  function play(id: FanfareId) {
+    wakeAudio(); // a tap on Play is a clear ask to hear it
+    playFanfare(id);
+    startedAt.current = performance.now() + 30;
+    setPlaying(id);
+    setRun((r) => r + 1);
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex overflow-y-auto bg-[#3B1F4A]/40 p-3" style={{ fontFamily: FONT }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="fanfare-title"
+        className="relative m-auto w-full max-w-md rounded-[28px] border-[6px] border-[#FF8CC6] bg-white p-5 text-[#3B1F4A] shadow-2xl">
+        <button ref={closeRef} type="button" onClick={onClose} aria-label="Close"
+          className="tap absolute top-1.5 right-1.5 grid place-items-center rounded-full text-3xl text-[#7A4E8C] hover:bg-[#FFF0F7]">
+          ×
+        </button>
+        <h3 id="fanfare-title" className="text-center text-3xl font-bold text-[#E0218A]" style={{ fontFamily: FONT }}>Pick our fanfare</h3>
+        <p className="mt-1 text-center text-[#7A4E8C]">Plays when the wheel picks dinner. Saved on this device.</p>
+        <DancingMoose mode={mode} className="mx-auto my-2 h-28 w-auto" />
+        <ul className="grid gap-2">
+          {FANFARES.map((f) => {
+            const isChosen = f.id === chosen;
+            return (
+              <li key={f.id} className={`flex items-center gap-2 rounded-2xl border-2 p-2 pl-3 ${isChosen ? "border-[#FFD23F] bg-[#FFF7D6]" : "border-[#FFE3F1]"}`}>
+                <div className="min-w-0 flex-1">
+                  <p className="text-lg leading-tight font-semibold">{f.name}</p>
+                  <p className="text-sm leading-tight text-[#7A4E8C]">{f.blurb}</p>
+                </div>
+                <button type="button" onClick={() => play(f.id)} aria-label={`Play ${f.name}`}
+                  className="tap grid size-12 shrink-0 place-items-center rounded-full bg-[#4CC9F0] text-white hover:bg-[#2fb6e0]">
+                  <svg aria-hidden viewBox="0 0 24 24" className="size-6" fill="currentColor"><path d="M8 5.5v13l11-6.5Z" /></svg>
+                </button>
+                <button type="button" onClick={() => onChoose(f.id)} aria-pressed={isChosen}
+                  className={`tap h-12 min-w-24 shrink-0 rounded-full px-3 text-base font-semibold ${isChosen ? "bg-[#FF4FA3] text-white" : "border-2 border-[#FF4FA3] text-[#E0218A] hover:bg-[#FFF0F7]"}`}>
+                  {isChosen ? "Ours ✓" : "Choose"}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="sr-only" aria-live="polite">{run ? `Playing ${FANFARES.find((f) => f.id === playing)?.name}` : ""}</p>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -580,8 +714,12 @@ function WinnerCard(props: {
   onVeto: () => void;
   onSpinAgain: () => void;
   onClose: () => void;
+  fanfare: FanfareId;
+  fanfareStart: number;
 }) {
-  const { winner, canVeto, vetoUsed, celebrate, onVeto, onSpinAgain, onClose } = props;
+  const { winner, canVeto, vetoUsed, celebrate, fanfare, fanfareStart, onVeto, onSpinAgain, onClose } = props;
+  // The card opens with the fanfare's first note; the pose is timed from when the fanfare began.
+  const mooseMode = useMooseShow(1, fanfare, celebrate, fanfareStart);
   const openRef = useRef<HTMLAnchorElement>(null);
   const time = timeNeeded(winner);
 
@@ -632,7 +770,7 @@ function WinnerCard(props: {
             {time && <span>⏱ {minutes(time)}</span>}
           </p>
         )}
-        <DancingMoose dance={celebrate} className="mx-auto mt-1 h-[clamp(7.5rem,22svh,15rem)] w-auto" />
+        <DancingMoose mode={mooseMode}className="mx-auto mt-1 h-[clamp(7.5rem,22svh,15rem)] w-auto" />
         <div className="mt-2 grid gap-2">
           <div className="grid grid-cols-2 gap-2">
             <Link ref={openRef} to={`/book/${winner.id}`} className={`${pill} bg-[#9B5DE5] text-white hover:bg-[#8746d9]`}>

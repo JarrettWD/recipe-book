@@ -66,28 +66,5 @@ export function tick() {
   o.stop(t + 0.06);
 }
 
-/** A cheerful "ta-da": a quick C-E-G run, then a bright C major chord. */
-export function tada() {
-  const c = ready();
-  if (!c) return;
-  const t = c.currentTime + 0.02;
-  const master = c.createGain();
-  master.gain.value = 0.16;
-  master.connect(c.destination);
-  const note = (freq: number, start: number, length: number, level: number) => {
-    for (const [type, mult, lv] of [["triangle", 1, 1], ["sine", 2, 0.35]] as const) {
-      const o = c.createOscillator();
-      const g = c.createGain();
-      o.type = type;
-      o.frequency.value = freq * mult;
-      g.gain.setValueAtTime(0.0001, start);
-      g.gain.exponentialRampToValueAtTime(level * lv, start + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, start + length);
-      o.connect(g).connect(master);
-      o.start(start);
-      o.stop(start + length + 0.05);
-    }
-  };
-  [523.25, 659.25, 783.99].forEach((f, i) => note(f, t + i * 0.09, 0.18, 0.8));
-  [523.25, 659.25, 783.99, 1046.5].forEach((f) => note(f, t + 0.3, 1.3, 0.6));
-}
+/** The running audio, for the fanfares (null until a tap has woken it, or when there is none). */
+export const runningAudio = ready;

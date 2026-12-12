@@ -100,3 +100,21 @@
 @media (prefers-reduced-motion: reduce) {
   .moose-dance, .moose-wave { animation: none; }
 }
+/* Chef Moose strikes a pose on the fanfare's final chord: both arms up, a little hop, stars */
+@keyframes moose-pose {
+  0% { transform: translateY(-10px) scale(1); }
+  55% { transform: translateY(-18px) scale(1.07); }
+  100% { transform: translateY(-8px) scale(1.04); }
+}
+.moose-pose { transform-box: view-box; transform-origin: 150px 262px; animation: moose-pose 0.35s ease-out forwards; }
+.moose-arm-r, .moose-arm-l { transform-box: view-box; transition: transform 0.2s ease-out; }
+.moose-arm-r { transform-origin: 204px 128px; }
+.moose-arm-l { transform-origin: 96px 128px; }
+.moose-arm-r.moose-up { transform: rotate(-24deg); }
+.moose-arm-l.moose-up { transform: rotate(22deg); }
+@keyframes moose-stars { 0% { transform: scale(0); opacity: 0; } 60% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+.moose-stars { transform-box: view-box; transform-origin: 150px 120px; animation: moose-stars 0.4s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .moose-pose, .moose-stars { animation: none; }
+  .moose-arm-r, .moose-arm-l { transition: none; }
+}

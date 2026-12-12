@@ -3,7 +3,7 @@ import type { BookRecipe } from "../../lib/types";
 import { canEdit, useAuth } from "../../lib/auth";
 import { photoDate } from "../../lib/photos";
 import { CameraIcon } from "../../components/CameraIcon";
-import { PhotoPickerButton } from "../../components/PhotoPickerButton";
+import { PhotoPickerButtons } from "../../components/PhotoPickerButton";
 
 /** Lets a photo added from a page update the book (which re-lays-out its pages). */
 export const PhotoChange = createContext<
@@ -13,7 +13,7 @@ export const PhotoChange = createContext<
 /**
  * The "Our result" photo near the top of a recipe page, with its caption. Everything here has a
  * fixed height (the image box doesn't wait for the picture), so book pages measure the same before
- * and after it loads. Without a photo, owners/editors see an "Add our photo" button in its place.
+ * and after it loads. Without a photo, owners/editors see "Take photo" and "Choose from gallery" in its place.
  */
 export function RecipePhoto({ recipe, variant }: { recipe: BookRecipe; variant: "book" | "phone" }) {
   const { profile } = useAuth();
@@ -24,16 +24,11 @@ export function RecipePhoto({ recipe, variant }: { recipe: BookRecipe; variant: 
     if (!canEdit(profile)) return null;
     return (
       <div className={book ? "pt-4" : "mt-5"}>
-        <PhotoPickerButton
+        <PhotoPickerButtons
           recipe={recipe}
+          look={book ? "bar" : "big"}
           onDone={(p) => changed(recipe.id, { hero_image_path: p.path, hero_image_at: p.at, heroUrl: p.url })}
-          className={`tap flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-rule bg-paper-deep/40 px-4 font-semibold text-ink-soft hover:bg-paper-deep ${
-            book ? "h-12" : "h-24 flex-col text-lg"
-          }`}
-        >
-          <CameraIcon className={book ? "size-5" : "size-8"} />
-          Add our photo
-        </PhotoPickerButton>
+        />
       </div>
     );
   }

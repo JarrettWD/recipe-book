@@ -5,8 +5,7 @@ import { canEdit, useAuth } from "../../lib/auth";
 import { pickableChapters } from "../../lib/chapters";
 import { ChapterPicker } from "../../components/ChapterPicker";
 import { DungeonDoorIcon } from "../../components/DungeonDoorIcon";
-import { CameraIcon } from "../../components/CameraIcon";
-import { PhotoPickerButton } from "../../components/PhotoPickerButton";
+import { PhotoPickerButtons } from "../../components/PhotoPickerButton";
 import { deleteFiles, photoDate, photoLinks, removeRecipePhoto } from "../../lib/photos";
 import type { Chapter, Ingredient, RecipeRow, Step } from "../../lib/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -520,20 +519,16 @@ function PhotoEditor({ recipe, onError }: { recipe: RecipeRow; onError: (msg: st
               {at && <> · {photoDate(at)}</>}
             </figcaption>
           </figure>
-          <div className="flex flex-wrap gap-2">
-            <PhotoPickerButton recipe={current} onDone={done} className={BTN} busyLabel="Replacing…">
-              <CameraIcon /> Replace
-            </PhotoPickerButton>
-            <button type="button" className={`${BTN} text-[#B42318]`} onClick={() => setConfirmRemove(true)}>
-              Remove
-            </button>
-          </div>
+          <p className="text-sm font-semibold text-ink">Replace it with:</p>
+          <PhotoPickerButtons recipe={current} onDone={done} look="row" cameraLabel="Take new photo" />
+          <button type="button" className={`${BTN} text-[#B42318]`} onClick={() => setConfirmRemove(true)}>
+            Remove photo
+          </button>
         </div>
       ) : (
-        <PhotoPickerButton recipe={current} onDone={done}
-          className="tap flex h-24 w-full max-w-md flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-rule bg-paper-deep/40 text-lg font-semibold text-ink-soft hover:bg-paper-deep">
-          <CameraIcon className="size-8" /> Add our photo
-        </PhotoPickerButton>
+        <div className="max-w-md">
+          <PhotoPickerButtons recipe={current} onDone={done} look="big" />
+        </div>
       )}
       {confirmRemove && (
         <ConfirmDialog

@@ -33,6 +33,8 @@ export interface Chapter {
   name: string;
   colour: string;
   sort_order: number;
+  /** "favourites" = filled automatically from family ratings; recipes are never filed in it. */
+  auto?: string | null;
 }
 
 export interface FamilyNote {
@@ -57,11 +59,24 @@ export interface RecipeRow {
   notes: string | null;
   tags: string[];
   created_at: string;
+  updated_at?: string;
+  created_by?: string | null;
 }
 
 export interface BookRecipe extends RecipeRow {
   chapters: Chapter | null;
   family_notes: FamilyNote[];
+  /** Set on the extra copy shown in Family Favourites: a unique key, and the recipe's own chapter. */
+  favouriteCopy?: { key: string; homeChapter: Chapter | null };
+}
+
+/** A saved earlier version of a recipe (what it looked like before an edit). */
+export interface RecipeVersion {
+  id: string;
+  version_n: number;
+  changed_at: string;
+  changed_by: string | null;
+  snapshot: RecipeRow;
 }
 
 /** Someone in the household who can be rated for — with or without a login. */

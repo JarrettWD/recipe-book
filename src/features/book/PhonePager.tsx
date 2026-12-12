@@ -102,7 +102,7 @@ export const PhonePager = forwardRef<PagerHandle, Props>(function PhonePager(
     >
       {recipes.map((r, i) => (
         <div
-          key={r.id}
+          key={r.favouriteCopy?.key ?? r.id}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain short:h-auto short:overflow-visible"
         >
           <RecipePage recipe={r} pageNumber={i + 1} showCookButton={false} />

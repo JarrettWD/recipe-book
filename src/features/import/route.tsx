@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import type { Chapter, Extraction } from "../../lib/types";
 import { ReviewForm, type Draft } from "./ReviewForm";
+import { pickableChapters } from "../../lib/chapters";
 
 export function Component() {
   const { profile } = useAuth();
@@ -16,11 +17,12 @@ export function Component() {
   const [chapters, setChapters] = useState<Chapter[]>([]);
 
   useEffect(() => {
+    // Family Favourites fills itself from ratings, so it isn't offered as a chapter to file in.
     supabase
       .from("chapters")
-      .select("id, name, colour, sort_order")
+      .select("*")
       .order("sort_order")
-      .then(({ data }) => setChapters((data as Chapter[]) ?? []));
+      .then(({ data }) => setChapters(pickableChapters((data as Chapter[]) ?? [])));
   }, []);
 
   if (!canEdit(profile)) {

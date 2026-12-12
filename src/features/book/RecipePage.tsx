@@ -2,6 +2,8 @@ import { Link } from "react-router";
 import type { BookRecipe } from "../../lib/types";
 import { ingredientLine, minutes } from "../../lib/format";
 import { FamilyRatings } from "../ratings/FamilyRatings";
+import { ChapterLabel } from "./PageBlocks";
+import { EditLink } from "./EditLink";
 
 interface Props {
   recipe: BookRecipe;
@@ -14,16 +16,17 @@ interface Props {
 
 /** One recipe rendered as a "Display mode" book page. */
 export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients }: Props) {
-  const chapter = recipe.chapters;
   const notes = recipe.family_notes ?? [];
 
   return (
     <article className="recipe-page relative flex min-h-full flex-col bg-paper px-5 pt-6 pb-8 sm:px-8 sm:pt-8">
-      {/* Chapter label */}
-      <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.18em] text-accent">
-        <span aria-hidden className="inline-block size-3 rounded-full" style={{ background: chapter?.colour ?? "#C9B48D" }} />
-        {chapter?.name ?? "Uncategorised"}
-      </p>
+      {/* Chapter label and Edit button */}
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <ChapterLabel recipe={recipe} />
+        </div>
+        <EditLink recipeId={recipe.id} title={recipe.title} />
+      </div>
 
       <h2 className="mt-2 text-[2rem] leading-tight font-semibold text-balance sm:text-[2.5rem] short:text-[2rem]">{recipe.title}</h2>
 

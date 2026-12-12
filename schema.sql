@@ -49,8 +49,11 @@ create table chapters (
   household_id uuid not null references households(id) on delete cascade,
   name text not null,
   colour text not null default '#C9B48D',
-  sort_order int not null default 0
+  sort_order int not null default 0,
+  -- 'favourites' = filled automatically from family ratings; recipes can't be filed in it
+  auto text check (auto in ('favourites'))
 );
+create unique index chapters_one_auto_per_household on chapters (household_id, auto) where auto is not null;
 
 -- Shared with the food inventory app later
 create table ingredients_catalog (
@@ -176,6 +179,20 @@ end $$;
 create trigger trg_recipes_version before update on recipes
 for each row execute function recipes_before_update();
 
+-- Never file a recipe under an automatic chapter (Family Favourites fills itself)
+create or replace function recipes_check_chapter() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.chapter_id is not null
+     and exists (select 1 from chapters c where c.id = new.chapter_id and c.auto is not null) then
+    raise exception 'Family Favourites fills itself from the family ratings, so a recipe cannot be filed in it. Pick another chapter.';
+  end if;
+  return new;
+end $$;
+
+create trigger trg_recipes_check_chapter before insert or update of chapter_id on recipes
+for each row execute function recipes_check_chapter();
+
 -- Stamp who saved a rating and when
 create or replace function ratings_stamp() returns trigger
 language plpgsql set search_path = public as $$
@@ -252,12 +269,12 @@ create policy "editors upload sources" on storage.objects for insert
 -- After you sign up in the app, run the block in SETUP.md Part 7 to link your login as owner.
 with h as (insert into households (name) values ('The Deschamps Kitchen') returning id),
 ch as (
-  insert into chapters (household_id, name, colour, sort_order)
-  select h.id, c.name, c.colour, c.ord from h, (values
-    ('Breakfast','#D9C9A8',1), ('Mains','#C9B48D',2), ('Soups & Stews','#A4471F',3),
-    ('Salads & Sides','#B9C4A0',4), ('Baking','#D7B9A0',5), ('Desserts','#C7A9B0',6),
-    ('Drinks','#A9BFC7',7), ('Family Favourites','#E0C36E',8)
-  ) as c(name, colour, ord)
+  insert into chapters (household_id, name, colour, sort_order, auto)
+  select h.id, c.name, c.colour, c.ord, c.auto from h, (values
+    ('Breakfast','#D9C9A8',1,null), ('Mains','#C9B48D',2,null), ('Soups & Stews','#A4471F',3,null),
+    ('Salads & Sides','#B9C4A0',4,null), ('Baking','#D7B9A0',5,null), ('Desserts','#C7A9B0',6,null),
+    ('Drinks','#A9BFC7',7,null), ('Family Favourites','#E0C36E',8,'favourites')
+  ) as c(name, colour, ord, auto)
 )
 insert into family_members (household_id, display_name, is_kid, sort_order)
 select h.id, m.name, m.kid, m.ord from h, (values

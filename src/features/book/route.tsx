@@ -6,7 +6,8 @@ import type { BookRecipe, Chapter } from "../../lib/types";
 import { ChapterChips, ChapterEdgeTabs } from "./ChapterTabs";
 import { PaginatedBook, type PaginatedBookHandle } from "./PaginatedBook";
 import { PhonePager, type PagerHandle } from "./PhonePager";
-import { RatingsProvider, useRatings } from "../ratings/RatingsProvider";
+import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
+import { FAVOURITES_MIN_AVERAGE, favouritesChapter } from "../../lib/chapters";
 
 export function Component() {
   return (
@@ -16,47 +17,69 @@ export function Component() {
   );
 }
 
+/** Book order: by chapter, then title; recipes with no chapter go last. */
+const bookOrder = (a: BookRecipe, b: BookRecipe) =>
+  (a.chapters?.sort_order ?? 999) - (b.chapters?.sort_order ?? 999) || a.title.localeCompare(b.title);
+
 function Book() {
   const { recipeId } = useParams();
-  const ratingsStatus = useRatings().status;
+  const { status: ratingsStatus, members, ratingsFor } = useRatings();
   const navigate = useNavigate();
   const layout = useLayout();
   const twoColumns = useTwoColumnIngredients();
   const short = useShortScreen();
-  const [recipes, setRecipes] = useState<BookRecipe[] | null>(null);
+  const [own, setOwn] = useState<BookRecipe[] | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [index, setIndex] = useState(0);
+  // null until the reader turns a page: until then the page comes from the address (/book/:recipeId).
+  const [turnedTo, setTurnedTo] = useState<number | null>(null);
+  const [startId] = useState(recipeId);
   const bookRef = useRef<PaginatedBookHandle>(null);
   const pagerRef = useRef<PagerHandle>(null);
 
   useEffect(() => {
     (async () => {
       const [ch, rc] = await Promise.all([
-        supabase.from("chapters").select("id, name, colour, sort_order").order("sort_order"),
+        // "*" so the page still works before the `auto` column exists
+        supabase.from("chapters").select("*").order("sort_order"),
         supabase
           .from("recipes")
-          .select("*, chapters(id, name, colour, sort_order), family_notes(id, body, created_at)")
+          .select("*, chapters(*), family_notes(id, body, created_at)")
           .is("parent_recipe_id", null),
       ]);
       if (ch.error || rc.error) {
         setError((ch.error ?? rc.error)!.message);
         return;
       }
-      const sorted = ((rc.data ?? []) as BookRecipe[]).sort(
-        (a, b) =>
-          (a.chapters?.sort_order ?? 999) - (b.chapters?.sort_order ?? 999) || a.title.localeCompare(b.title),
-      );
       setChapters((ch.data ?? []) as Chapter[]);
-      setRecipes(sorted);
-      if (recipeId) {
-        const i = sorted.findIndex((r) => r.id === recipeId);
-        if (i >= 0) setIndex(i);
-      }
+      setOwn(((rc.data ?? []) as BookRecipe[]).sort(bookOrder));
     })();
-    // load once; recipeId only seeds the starting page
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Family Favourites fills itself: every recipe the family rates 4★ or more on average gets a second
+  // copy there, and stays in its own chapter too. The key only changes when the set of favourites
+  // does, so tapping stars doesn't re-lay-out the book unless a recipe joins or leaves.
+  const fav = favouritesChapter(chapters);
+  const favKey =
+    own && fav
+      ? own
+          .filter((r) => (familyAverage(ratingsFor(r.id), members)?.avg ?? 0) >= FAVOURITES_MIN_AVERAGE)
+          .map((r) => r.id)
+          .join(",")
+      : "";
+  const recipes = useMemo(() => {
+    if (!own) return null;
+    if (!fav || !favKey) return own;
+    const ids = new Set(favKey.split(","));
+    const copies: BookRecipe[] = own
+      .filter((r) => ids.has(r.id))
+      .map((r) => ({ ...r, chapter_id: fav.id, chapters: fav, favouriteCopy: { key: `fav-${r.id}`, homeChapter: r.chapters } }));
+    return [...own, ...copies].sort(bookOrder);
+  }, [own, fav, favKey]);
+
+  const index =
+    turnedTo ?? Math.max(0, recipes?.findIndex((r) => r.id === startId && !r.favouriteCopy) ?? 0);
+  const setIndex = setTurnedTo;
 
   const firstPage = useMemo(() => {
     const m = new Map<string, number>();

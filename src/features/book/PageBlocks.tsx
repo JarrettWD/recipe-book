@@ -3,6 +3,7 @@ import type { BookRecipe } from "../../lib/types";
 import { ingredientLine, minutes } from "../../lib/format";
 import { noteItems, type Block } from "./paginate";
 import { FamilyRatings } from "../ratings/FamilyRatings";
+import { EditLink } from "./EditLink";
 
 /*
  * The pieces a tablet/laptop book page is made of. Spacing uses padding only (no margins),
@@ -130,21 +131,20 @@ function SectionHeading({ children }: { children: string }) {
 }
 
 function Header({ recipe }: { recipe: BookRecipe }) {
-  const chapter = recipe.chapters;
   return (
     <div>
-      <p className="flex items-center gap-2 text-sm font-semibold tracking-[0.18em] text-accent uppercase">
-        <span aria-hidden className="inline-block size-3 rounded-full" style={{ background: chapter?.colour ?? "#C9B48D" }} />
-        {chapter?.name ?? "Uncategorised"}
-      </p>
+      <ChapterLabel recipe={recipe} />
       <h2 className="pt-2 text-[2.25rem] leading-tight font-semibold text-balance">{recipe.title}</h2>
 
-      {/* Variation area — placeholder until variations are built */}
+      {/* Variation area — placeholder until variations are built — and the Edit button */}
       <div className="flex flex-wrap items-center gap-2 pt-3 text-sm">
         <span className="rounded-full border border-ink bg-ink px-3 py-1 font-semibold text-paper">
           {recipe.variation_name ?? "Original"}
         </span>
         <span className="rounded-full border border-dashed border-rule px-3 py-1 text-ink-soft">Variations coming soon</span>
+        <span className="ml-auto">
+          <EditLink recipeId={recipe.id} title={recipe.title} />
+        </span>
       </div>
 
       <div className="pt-4">
@@ -163,6 +163,21 @@ function Header({ recipe }: { recipe: BookRecipe }) {
         </dl>
       </div>
     </div>
+  );
+}
+
+/** "MAINS", or "FAMILY FAVOURITES · FROM MAINS" on a recipe's extra copy in Family Favourites. */
+export function ChapterLabel({ recipe }: { recipe: BookRecipe }) {
+  const chapter = recipe.chapters;
+  const home = recipe.favouriteCopy?.homeChapter;
+  return (
+    <p className="flex items-center gap-2 text-sm font-semibold tracking-[0.18em] text-accent uppercase">
+      <span aria-hidden className="inline-block size-3 shrink-0 rounded-full" style={{ background: chapter?.colour ?? "#C9B48D" }} />
+      <span className="min-w-0 truncate">
+        {chapter?.name ?? "Uncategorised"}
+        {recipe.favouriteCopy && <span className="text-ink-soft"> · from {home?.name ?? "Uncategorised"}</span>}
+      </span>
+    </p>
   );
 }
 

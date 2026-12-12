@@ -20,6 +20,7 @@ const router = createBrowserRouter([
       { path: "recipe/:id/edit", lazy: () => import("./features/edit/route") },
       { path: "recipe/:id/history", lazy: () => import("./features/history/route") },
       { path: "dungeon", lazy: () => import("./features/dungeon/route") },
+      { path: "spin", lazy: () => import("./features/spin/route") },
       { path: "*", element: <Navigate to="/book" replace /> },
     ],
   },

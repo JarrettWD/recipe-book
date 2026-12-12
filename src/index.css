@@ -67,3 +67,24 @@
     inset 2px 0 0 rgba(42, 33, 28, 0.06),
     4px 10px 26px -12px rgba(42, 33, 28, 0.4);
 }
+
+/* ───────── Spin for dinner ───────── */
+@keyframes confetti-burst {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0; }
+}
+.confetti { animation: confetti-burst 1.3s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes pop-in {
+  0% { transform: scale(0.8); opacity: 0; }
+  70% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.pop-in { animation: pop-in 0.35s ease-out both; }
+@keyframes wheel-glow { 0%, 100% { opacity: 0; } 50% { opacity: 0.45; } }
+.wheel-glow { animation: wheel-glow 0.9s ease-in-out 2; }
+@media (prefers-reduced-motion: reduce) {
+  .confetti, .pop-in { animation: none; }
+  .confetti { display: none; }
+  .wheel-glow { animation: none; opacity: 0.3; }
+}

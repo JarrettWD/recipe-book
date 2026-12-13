@@ -141,14 +141,14 @@ const sizeOf = (d: Drawable) =>
   d instanceof HTMLImageElement ? { w: d.naturalWidth, h: d.naturalHeight } : { w: d.width, h: d.height };
 
 /** Decodes the photo, already reduced to about MAX_SIDE when the browser can do that while decoding. */
-async function decode(file: File, info: PhotoInfo): Promise<{ img: Drawable; method: string }> {
+async function decode(file: File, info: PhotoInfo, maxSide: number): Promise<{ img: Drawable; method: string }> {
   if (typeof createImageBitmap === "function") {
     if (info.width && info.height) {
       // Size as it will be shown (turned upright), and the width that makes its long side MAX_SIDE.
       const sideways = info.orientation >= 5;
       const w = sideways ? info.height : info.width;
       const h = sideways ? info.width : info.height;
-      const scale = Math.min(1, MAX_SIDE / Math.max(w, h));
+      const scale = Math.min(1, maxSide / Math.max(w, h));
       try {
         // Only the width is given, so the height always keeps the picture's proportions.
         const img = await createImageBitmap(file, {
@@ -213,16 +213,23 @@ function drawFit(src: Drawable, w: number, h: number): HTMLCanvasElement {
   return out;
 }
 
-/** Shrinks a photo to about 1600 px on its long side as a good-quality JPEG, kept upright. */
-export async function shrinkPhoto(file: File, info?: PhotoInfo): Promise<{ blob: Blob; method: string; size: string }> {
-  const { img, method } = await decode(file, info ?? (await readPhotoInfo(file)));
+/**
+ * Shrinks a photo to about 1600 px on its long side (or `maxSide`) as a good-quality JPEG, kept upright.
+ * Recipe cards use 2000 px and a little more quality, so small and handwritten text stays readable.
+ */
+export async function shrinkPhoto(
+  file: File,
+  info?: PhotoInfo,
+  { maxSide = MAX_SIDE, quality = JPEG_QUALITY }: { maxSide?: number; quality?: number } = {},
+): Promise<{ blob: Blob; method: string; size: string }> {
+  const { img, method } = await decode(file, info ?? (await readPhotoInfo(file)), maxSide);
   try {
     const { w: sw, h: sh } = sizeOf(img);
-    const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+    const scale = Math.min(1, maxSide / Math.max(sw, sh));
     const w = Math.max(1, Math.round(sw * scale));
     const h = Math.max(1, Math.round(sh * scale));
     const canvas = drawFit(img, w, h);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY));
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
     canvas.width = canvas.height = 0;
     if (!blob) throw new PhotoError("The photo couldn't be prepared for upload.", "canvas.toBlob returned null");
     return { blob, method, size: `${w}×${h}` };
@@ -235,6 +242,7 @@ export async function shrinkPhoto(file: File, info?: PhotoInfo): Promise<{ blob:
 
 /** One upload attempt with progress and a time limit. Resolves on success; rejects with details. */
 function uploadOnce(
+  bucket: string,
   path: string,
   blob: Blob,
   token: string,
@@ -244,7 +252,7 @@ function uploadOnce(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const encoded = path.split("/").map(encodeURIComponent).join("/");
-    xhr.open("POST", `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${encoded}`);
+    xhr.open("POST", `${SUPABASE_URL}/storage/v1/object/${bucket}/${encoded}`);
     xhr.setRequestHeader("authorization", `Bearer ${token}`);
     xhr.setRequestHeader("apikey", ANON_KEY);
     xhr.setRequestHeader("content-type", "image/jpeg");
@@ -273,18 +281,29 @@ const describe = (f: UploadFailure) =>
 /** Worth trying again: time-outs, dropped connections and server-side hiccups (not "not allowed"). */
 const transient = (f: UploadFailure) => f.kind !== "http" || f.status >= 500 || f.status === 408 || f.status === 429;
 
-/** Uploads with a 60-second limit per try and one automatic retry. Returns how many tries it took. */
-async function uploadWithRetry(path: string, blob: Blob, onProgress: (p: PhotoProgress) => void): Promise<number> {
+/**
+ * Uploads with a 60-second limit per try and one automatic retry. Returns how many tries it took and
+ * where the file ended up. `newNameOnRetry` (for buckets where files can only be added, never replaced)
+ * makes the retry save under "<name>-2.jpg" instead of overwriting a half-finished first try.
+ */
+export async function uploadWithRetry(
+  path: string,
+  blob: Blob,
+  onProgress: (p: PhotoProgress) => void,
+  { bucket = BUCKET, newNameOnRetry = false }: { bucket?: string; newNameOnRetry?: boolean } = {},
+): Promise<{ attempts: number; path: string }> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new PhotoError("You're signed out. Sign in again, then add the photo.", "no session token");
   let first: UploadFailure | null = null;
   for (const attempt of [1, 2]) {
     onProgress({ stage: "uploading", percent: 0, attempt });
+    const target = attempt === 2 && newNameOnRetry ? path.replace(/\.jpg$/, "-2.jpg") : path;
     try {
-      // The retry may overwrite a half-finished first try, so it is allowed to replace the file.
-      await uploadOnce(path, blob, token, attempt === 2, (percent) => onProgress({ stage: "uploading", percent, attempt }));
-      return attempt;
+      // The retry may overwrite a half-finished first try (unless it gets a new name), so it may replace the file.
+      const upsert = attempt === 2 && !newNameOnRetry;
+      await uploadOnce(bucket, target, blob, token, upsert, (percent) => onProgress({ stage: "uploading", percent, attempt }));
+      return { attempts: attempt, path: target };
     } catch (e) {
       const f = e as UploadFailure;
       if (attempt === 1 && transient(f)) {
@@ -305,7 +324,7 @@ async function uploadWithRetry(path: string, blob: Blob, onProgress: (p: PhotoPr
 // ───────────── Add / replace / remove ─────────────
 
 const now = () => performance.now();
-const kb = (n: number) => `${Math.round(n / 1024)} KB`;
+export const kb = (n: number) => `${Math.round(n / 1024)} KB`;
 
 /**
  * Reads, shrinks and uploads a photo, makes it the recipe's photo, then deletes the old file (if any).
@@ -336,7 +355,7 @@ export async function setRecipePhoto(
     stage = "uploading";
     const t2 = now();
     const path = `${recipe.household_id}/${recipe.id}/${Date.now()}.jpg`;
-    t.attempts = await uploadWithRetry(path, blob, onProgress);
+    t.attempts = (await uploadWithRetry(path, blob, onProgress)).attempts;
     t.uploadMs = now() - t2;
 
     stage = "saving";

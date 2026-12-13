@@ -25,7 +25,19 @@ export interface Extraction {
   suggested_chapter: string | null;
   tags: string[];
   serving_suggestions: string[];
-  extraction_method?: "json-ld" | "page-text";
+  extraction_method?: "json-ld" | "page-text" | "photo";
+  /** Photos only: fields Claude wasn't sure it read correctly, e.g. { field: "ingredients.2.qty", note: "Could be 1/2 or 1/4" }
+   *  (lists count from 0). */
+  uncertain?: { field: string; note: string }[];
+}
+
+/** Where a recipe came from: a link, or the photos of the original card (in the recipe-sources bucket). */
+export interface RecipeSource {
+  kind: "url" | "photo" | "pdf";
+  url: string | null;
+  storage_path: string | null;
+  /** Photos: "1/2", "2/2" … (their order) */
+  page_range: string | null;
 }
 
 export interface Chapter {
@@ -77,6 +89,8 @@ export interface BookRecipe extends RecipeRow {
   favouriteCopy?: { key: string; homeChapter: Chapter | null };
   /** Link to show the "Our result" photo (private bucket, so it's a signed link). */
   heroUrl?: string;
+  /** Where it came from (link, or photos of the original card). */
+  recipe_sources?: RecipeSource[];
 }
 
 /** A saved earlier version of a recipe (what it looked like before an edit). */

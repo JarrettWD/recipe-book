@@ -1,11 +1,15 @@
 // extract-recipe — Supabase Edge Function (Deno)
 //
-// POST { url } with the signed-in user's session.
+// POST { url } or POST { photos: [storage paths] } with the signed-in user's session.
 // 1. Checks the caller is an owner/editor of a household (so only family can spend API credit).
-// 2. Fetches the page and looks for schema.org Recipe JSON-LD.
-// 3. Sends the JSON-LD (or, if there is none, the page text) to Claude, which returns structured JSON
-//    with the method rewritten in our own words.
-// 4. Returns the result. Nothing is saved here — the Import screen saves after review.
+// 2a. Link: fetches the page and looks for schema.org Recipe JSON-LD, then sends the JSON-LD (or, if
+//     there is none, the page text) to Claude, which returns structured JSON with the method
+//     rewritten in our own words.
+// 2b. Photos: downloads 1–3 photos of a printed or handwritten recipe the app has already uploaded
+//     to the private recipe-sources bucket (as the caller, so only their household's files can be
+//     read), and Claude reads them with vision. The method stays faithful to the card, and anything
+//     it isn't sure about is listed in "uncertain".
+// 3. Returns the result. Nothing is saved here — the Import screen saves after review.
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
@@ -90,6 +94,104 @@ Rules:
 - serving_suggestions: 2 to 4 short ideas for what to serve alongside.
 - Leave out footnote references such as "(Note 1)" or "(see note 2)" everywhere; the reader won't have the source's notes.
 - If the content is not a recipe, set is_recipe to false and leave the lists empty.`;
+
+// ───────────── Photos of a recipe (printed, cookbook or handwritten) ─────────────
+const MAX_PHOTOS = 3;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // Claude's limit per image; the app sends about 0.4–1.2 MB
+/** <household uuid>/scans/<batch>/<n>.jpg (or <n>-2.jpg after an upload retry) */
+const PHOTO_PATH_RE = /^[0-9a-f-]{36}\/scans\/[A-Za-z0-9-]{8,64}\/[1-3](-2)?\.jpg$/;
+
+// For photos, doubts are marked right on the ingredient or step they belong to (so a flag can never
+// land on the wrong row), plus a short list for the title, servings, times and notes.
+const ING = RECIPE_SCHEMA.properties.ingredients.items;
+const STEP = RECIPE_SCHEMA.properties.steps.items;
+const PHOTO_SCHEMA = {
+  ...RECIPE_SCHEMA,
+  required: [...RECIPE_SCHEMA.required, "uncertain"],
+  properties: {
+    ...RECIPE_SCHEMA.properties,
+    ingredients: {
+      type: "array",
+      items: {
+        ...ING,
+        required: [...ING.required, "unsure", "unsure_note"],
+        properties: {
+          ...ING.properties,
+          unsure: { type: "array", items: { type: "string", enum: ["qty", "unit", "item", "prep"] } },
+          unsure_note: nullableString,
+        },
+      },
+    },
+    steps: {
+      type: "array",
+      items: {
+        ...STEP,
+        required: [...STEP.required, "unsure_note"],
+        properties: { ...STEP.properties, unsure_note: nullableString },
+      },
+    },
+    uncertain: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["field", "note"],
+        properties: {
+          field: { type: "string", enum: ["title", "servings", "prep_min", "cook_min", "total_min", "notes"] },
+          note: { type: "string" },
+        },
+      },
+    },
+  },
+} as const;
+
+const PHOTO_PROMPT = `You read photos of recipes — printed recipes, cookbook pages and handwritten family recipe cards — and turn them into clean, structured entries for a family cookbook. These are often the family's own recipes, so stay faithful to what is written.
+
+The photos are pages of ONE recipe, in order (for example the front and back of a card, or two cookbook pages). Read all of them before answering.
+
+Rules:
+- Read handwriting carefully. Use the context of cooking (usual ingredients, amounts and methods) to work out hard-to-read words, but never invent anything that isn't on the page.
+- Title: as written. If there is none, give a short plain name for the dish and list "title" as uncertain.
+- Ingredients: copy every quantity exactly as written — never convert, round, scale or guess, and keep the writer's units and abbreviations (e.g. "1 c.", "2 T", "1/2 tsp", "1 lb"). Put the amount in "qty" as written (e.g. "1 1/2", "2-3", "200"), the unit in "unit" (null if none, e.g. for "2 eggs"), the food in "item", and any preparation in "prep" (null if none). Keep the page's order. Leave out section headings.
+- Method: keep it faithful to the original. Use the writer's own words and instructions; only tidy them into clear numbered steps (one action or closely related group of actions per step), fix obvious spelling slips, and finish half-sentences only where the meaning is plain. Don't add steps, tips, temperatures or times that aren't written. If the card has no method, return an empty steps list. Number steps from 1.
+- notes: anything else written on the page that isn't an ingredient or a step — who the recipe is from, "doubled for Christmas", serving notes, oven notes, alternatives. Keep the writer's words. One idea per line. null if there is nothing.
+- timer_sec: when a step says to wait a specific time (simmer, bake, rest, chill, marinate), that time in seconds; for a range use the shorter end. Otherwise null.
+- servings and minutes: whole numbers only when the page says them; otherwise null. Don't estimate.
+- suggested_chapter: the single best fit from the chapter list provided, spelled exactly as listed, or null if none fits.
+- tags: 3 to 6 short lowercase tags (cuisine, main ingredient, occasion, diet).
+- serving_suggestions: 2 to 4 short ideas for what to serve alongside.
+- Marking doubts: wherever you are not sure you read a word or number correctly (smudged, faded, cut off, unclear handwriting, a digit that could be another, an abbreviation that could mean two things such as "t" for tsp or tbsp), give your best reading in the field itself and mark it:
+  - on that ingredient: list the unsure parts in "unsure" ("qty", "unit", "item", "prep") and say briefly in "unsure_note" what is unclear and what it might be, e.g. "Smudged — could be 2 or 3". Otherwise "unsure" is [] and "unsure_note" null.
+  - on that step: "unsure_note", e.g. "Word after 'until' is smudged — maybe 'golden'". Otherwise null.
+  - for the title, servings, times or notes: an entry in "uncertain" with that field and a note.
+  Mark only real doubts about reading the page — not things you are confident about, and not whether the recipe itself is sensible. Mark each doubt once, on the ingredient or step it belongs to.
+- If the photos don't show a recipe, set is_recipe to false and leave the lists empty.`;
+
+/** "ingredients[3].qty" → "ingredients.2.qty" (0-based, as the review form counts); null if not a known field. */
+function uncertainKey(field: string): string | null {
+  const f = field.trim();
+  if (/^(title|servings|prep_min|cook_min|total_min|notes)$/.test(f)) return f;
+  const m = /^(ingredients|steps)\s*\[\s*(\d+)\s*\]\s*\.\s*(qty|unit|item|prep|text)$/.exec(f);
+  if (!m) return null;
+  const [, list, n, part] = m;
+  if ((list === "steps") !== (part === "text") || Number(n) < 1) return null;
+  return `${list}.${Number(n) - 1}.${part}`;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function checkPhotoPaths(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new HttpError(400, "No photos were sent.");
+  if (raw.length > MAX_PHOTOS) throw new HttpError(400, `Up to ${MAX_PHOTOS} photos per recipe.`);
+  for (const p of raw) {
+    if (typeof p !== "string" || !PHOTO_PATH_RE.test(p)) throw new HttpError(400, "One of the photos had an unexpected name.");
+  }
+  return raw as string[];
+}
 
 // ───────────── JSON-LD helpers ─────────────
 type Json = Record<string, unknown>;
@@ -275,9 +377,65 @@ Deno.serve(async (req) => {
     const { data: chapterRows } = await db.from("chapters").select("name").order("sort_order");
     const chapterNames = (chapterRows ?? []).map((c: { name: string }) => c.name);
 
-    // 2. Fetch the page.
-    const { url } = await req.json().catch(() => ({ url: null }));
-    const target = checkUrl(url);
+    const body = await req.json().catch(() => ({}));
+    const apiKeyAnthropic = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!apiKeyAnthropic) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
+    const client = new Anthropic({ apiKey: apiKeyAnthropic });
+    const chapterLine = `Chapters in our book: ${chapterNames.length ? chapterNames.join(", ") : "(none)"}`;
+
+    // ── Photos ──
+    if (body.photos !== undefined) {
+      const paths = checkPhotoPaths(body.photos);
+      const images = [];
+      for (const [i, path] of paths.entries()) {
+        // Downloaded as the caller: storage rules only let them read their own household's files.
+        const { data: file, error: dlErr } = await db.storage.from("recipe-sources").download(path);
+        if (dlErr || !file) {
+          throw new HttpError(404, `Couldn't open photo ${i + 1} from storage: ${dlErr?.message ?? "not found"}`);
+        }
+        if (file.size > MAX_PHOTO_BYTES) throw new HttpError(413, `Photo ${i + 1} is too large to read (over 5 MB).`);
+        images.push({
+          type: "image",
+          source: { type: "base64", media_type: "image/jpeg", data: toBase64(new Uint8Array(await file.arrayBuffer())) },
+        });
+      }
+      const intro = paths.length === 1
+        ? "Here is a photo of a recipe."
+        : `Here are ${paths.length} photos of one recipe, in order.`;
+      const out = await askClaude(client, PHOTO_PROMPT, PHOTO_SCHEMA, "high", [
+        ...images,
+        { type: "text", text: `${chapterLine}\n${intro} Read it and return the recipe.` },
+      ], "photo");
+      // Gather the doubts into one list ("ingredients.2.qty", counted from 0, as the review form uses),
+      // taking them off the ingredients and steps before tidying.
+      type Unsure = { unsure?: string[]; unsure_note?: string | null };
+      const uncertain: { field: string; note: string }[] = [];
+      const seen = new Set<string>();
+      const flag = (field: string | null, note: unknown) => {
+        if (!field || seen.has(field)) return;
+        seen.add(field);
+        uncertain.push({ field, note: String(note ?? "").trim() });
+      };
+      for (const u of (out.uncertain as { field: string; note: string }[]) ?? []) flag(uncertainKey(u.field), u.note);
+      out.ingredients = ((out.ingredients as Unsure[]) ?? []).map((ing, i) => {
+        const { unsure = [], unsure_note, ...rest } = ing;
+        for (const part of unsure) flag(uncertainKey(`ingredients[${i + 1}].${part}`), unsure_note);
+        return rest;
+      });
+      out.steps = ((out.steps as Unsure[]) ?? []).map((s, i) => {
+        const { unsure_note, ...rest } = s;
+        if (unsure_note?.trim()) flag(`steps.${i}.text`, unsure_note);
+        delete (rest as Unsure).unsure;
+        return rest;
+      });
+      tidy(out, chapterNames);
+      out.uncertain = uncertain;
+      out.extraction_method = "photo";
+      return json(out);
+    }
+
+    // ── Link ── 2. Fetch the page.
+    const target = checkUrl(body.url);
     const html = await fetchPage(target);
 
     // 3. Prefer schema.org JSON-LD; fall back to page text.
@@ -313,56 +471,13 @@ Deno.serve(async (req) => {
     }
 
     // 4. Ask Claude for structured JSON.
-    const apiKeyAnthropic = Deno.env.get("ANTHROPIC_API_KEY");
-    if (!apiKeyAnthropic) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
-    const client = new Anthropic({ apiKey: apiKeyAnthropic });
-
     const userMessage =
-      `Chapters in our book: ${chapterNames.length ? chapterNames.join(", ") : "(none)"}\n` +
+      `${chapterLine}\n` +
       `Source URL: ${target.href}\n` +
       (method === "json-ld"
         ? `Below is the recipe's schema.org data from the page.\n\n<recipe_data>\n${source}\n</recipe_data>`
         : `Below is the text of the web page. Find the recipe in it and ignore ads, comments and navigation.\n\n<page_text>\n${source}\n</page_text>`);
-
-    let response;
-    try {
-      response = await client.beta.messages.create({
-        model: MODEL,
-        max_tokens: 16000,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        output_config: { effort: "medium", format: { type: "json_schema", schema: RECIPE_SCHEMA } },
-        system: SYSTEM_PROMPT,
-        messages: [{ role: "user", content: userMessage }],
-      } as Parameters<typeof client.beta.messages.create>[0]);
-    } catch (err) {
-      if (err instanceof Anthropic.AuthenticationError) {
-        throw new HttpError(500, "The Anthropic API key was rejected. Check the ANTHROPIC_API_KEY secret.");
-      }
-      if (err instanceof Anthropic.RateLimitError) {
-        throw new HttpError(429, "Claude is busy right now. Wait a minute and try again.");
-      }
-      if (err instanceof Anthropic.APIError) {
-        throw new HttpError(502, `Claude API error (${err.status ?? "network"}): ${err.message}`);
-      }
-      throw err;
-    }
-
-    if (response.stop_reason === "refusal") throw new HttpError(422, "Claude declined to read that page.");
-    if (response.stop_reason === "max_tokens") throw new HttpError(422, "That recipe was too long to read in one go.");
-
-    const text = response.content
-      .filter((b: { type: string }) => b.type === "text")
-      .map((b: { type: string; text?: string }) => b.text ?? "")
-      .join("");
-    let out: Record<string, unknown>;
-    try {
-      out = JSON.parse(text);
-    } catch {
-      throw new HttpError(502, "Claude's answer wasn't valid JSON. Please try again.");
-    }
-    if (!out.is_recipe) throw new HttpError(422, "Couldn't find a recipe on that page.");
-    delete out.is_recipe;
+    const out = await askClaude(client, SYSTEM_PROMPT, RECIPE_SCHEMA, "medium", userMessage, "page");
 
     // 5. Trust the page's own structured data for title, servings and times when present.
     if (ld) {
@@ -372,6 +487,76 @@ Deno.serve(async (req) => {
       out.cook_min = isoToMinutes(ld.cookTime) ?? out.cook_min;
       out.total_min = isoToMinutes(ld.totalTime) ?? out.total_min;
     }
+    tidy(out, chapterNames);
+    out.extraction_method = method;
+
+    return json(out);
+  } catch (err) {
+    if (err instanceof HttpError) return json({ error: err.message }, err.status);
+    console.error(err);
+    return json({ error: `Something went wrong reading that recipe: ${(err as Error)?.message ?? err}` }, 500);
+  }
+});
+
+// ───────────── Claude ─────────────
+/** Sends one request with structured output and returns the parsed recipe (is_recipe checked and removed). */
+async function askClaude(
+  client: Anthropic,
+  system: string,
+  schema: unknown,
+  effort: "medium" | "high",
+  content: unknown,
+  what: "page" | "photo",
+): Promise<Record<string, unknown>> {
+  let response;
+  try {
+    response = await client.beta.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort, format: { type: "json_schema", schema } },
+      system,
+      messages: [{ role: "user", content }],
+    } as Parameters<typeof client.beta.messages.create>[0]);
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) {
+      throw new HttpError(500, "The Anthropic API key was rejected. Check the ANTHROPIC_API_KEY secret.");
+    }
+    if (err instanceof Anthropic.RateLimitError) {
+      throw new HttpError(429, "Claude is busy right now. Wait a minute and try again.");
+    }
+    if (err instanceof Anthropic.APIError) {
+      throw new HttpError(502, `Claude API error (${err.status ?? "network"}): ${err.message}`);
+    }
+    throw err;
+  }
+
+  const thing = what === "photo" ? "photo" : "page";
+  if (response.stop_reason === "refusal") throw new HttpError(422, `Claude declined to read that ${thing}.`);
+  if (response.stop_reason === "max_tokens") throw new HttpError(422, "That recipe was too long to read in one go.");
+
+  const text = response.content
+    .filter((b: { type: string }) => b.type === "text")
+    .map((b: { type: string; text?: string }) => b.text ?? "")
+    .join("");
+  let out: Record<string, unknown>;
+  try {
+    out = JSON.parse(text);
+  } catch {
+    throw new HttpError(502, "Claude's answer wasn't valid JSON. Please try again.");
+  }
+  if (!out.is_recipe) {
+    throw new HttpError(422, what === "photo"
+      ? "Couldn't find a recipe in those photos. Make sure the whole recipe is in the picture, in good light."
+      : "Couldn't find a recipe on that page.");
+  }
+  delete out.is_recipe;
+  return out;
+}
+
+/** Cleans what Claude returned: footnote references, step numbers, an unknown chapter. */
+function tidy(out: Record<string, unknown>, chapterNames: string[]) {
     if (Array.isArray(out.ingredients)) {
       type Ing = { qty: string | null; unit: string | null; item: string; prep: string | null };
       out.ingredients = (out.ingredients as Ing[]).map((i) => ({
@@ -394,12 +579,4 @@ Deno.serve(async (req) => {
     if (out.suggested_chapter && !chapterNames.includes(out.suggested_chapter as string)) {
       out.suggested_chapter = null;
     }
-    out.extraction_method = method;
-
-    return json(out);
-  } catch (err) {
-    if (err instanceof HttpError) return json({ error: err.message }, err.status);
-    console.error(err);
-    return json({ error: "Something went wrong reading that recipe." }, 500);
-  }
-});
+}

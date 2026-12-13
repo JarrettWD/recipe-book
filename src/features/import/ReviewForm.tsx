@@ -1,6 +1,12 @@
 import { useRef, useState, type FormEvent } from "react";
 import type { Chapter, Extraction, Ingredient, Step } from "../../lib/types";
 import { ChapterPicker } from "../../components/ChapterPicker";
+import { PhotoViewer } from "../../components/PhotoViewer";
+
+/** Notes on fields Claude wasn't sure about, by field name ("title", "qty", "text" …). */
+type Flags = Record<string, string>;
+/** Yellow for "check this against the photo". */
+const UNSURE = "border-[#C99A00]! bg-[#FFF4B8]!";
 
 export interface Draft {
   title: string;
@@ -17,7 +23,10 @@ export interface Draft {
 
 interface Props {
   extraction: Extraction;
-  sourceUrl: string;
+  /** From a link: the page it came from */
+  sourceUrl?: string;
+  /** From photos: links to the (shrunk) photos, in order */
+  photos?: string[];
   chapters: Chapter[];
   saving: boolean;
   onSave: (d: Draft) => void;
@@ -26,7 +35,7 @@ interface Props {
 
 const toNum = (v: string): number | null => (v.trim() === "" ? null : Math.max(0, Math.round(Number(v))) || null);
 
-export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, onCancel }: Props) {
+export function ReviewForm({ extraction, sourceUrl, photos, chapters, saving, onSave, onCancel }: Props) {
   const suggested = chapters.find((c) => c.name === extraction.suggested_chapter);
   const [d, setD] = useState<Draft>({
     title: extraction.title ?? "",
@@ -42,16 +51,53 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
     chapter_id: "",
   });
   const [tagText, setTagText] = useState((extraction.tags ?? []).join(", "));
+
+  // Fields Claude wasn't sure about (photos only). They stay yellow until edited; ingredient and step
+  // flags travel with their row when rows are removed or added.
+  const [flags, setFlags] = useState(() => {
+    const top: Flags = {};
+    const ing: Flags[] = (extraction.ingredients ?? []).map(() => ({}));
+    const step: Flags[] = (extraction.steps ?? []).map(() => ({}));
+    for (const u of extraction.uncertain ?? []) {
+      const [list, i, part] = u.field.split(".");
+      const note = u.note || "Check this against the photo.";
+      if (!i) top[list] = note;
+      else if (list === "ingredients" && ing[+i]) ing[+i][part] = note;
+      else if (list === "steps" && step[+i]) step[+i][part] = note;
+    }
+    return { top, ing, step };
+  });
+  const [viewing, setViewing] = useState<number | null>(null);
+  const unsureCount =
+    Object.keys(flags.top).length +
+    flags.ing.reduce((n, f) => n + Object.keys(f).length, 0) +
+    flags.step.reduce((n, f) => n + Object.keys(f).length, 0);
+  const clearTop = (k: string) => flags.top[k] && setFlags((f) => ({ ...f, top: omit(f.top, [k]) }));
   const [triedSave, setTriedSave] = useState(false);
   const chapterRef = useRef<HTMLFieldSetElement>(null);
   const hasChapter = chapters.some((c) => c.id === d.chapter_id);
   const showChapterError = triedSave && !hasChapter;
 
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((prev) => ({ ...prev, [k]: v }));
-  const setIng = (i: number, patch: Partial<Ingredient>) =>
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
+    setD((prev) => ({ ...prev, [k]: v }));
+    clearTop(k);
+  };
+  const setIng = (i: number, patch: Partial<Ingredient>) => {
     set("ingredients", d.ingredients.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const setStep = (i: number, patch: Partial<Step>) =>
+    setFlags((f) => ({ ...f, ing: f.ing.map((x, j) => (j === i ? omit(x, Object.keys(patch)) : x)) }));
+  };
+  const setStep = (i: number, patch: Partial<Step>) => {
     set("steps", d.steps.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+    if ("text" in patch) setFlags((f) => ({ ...f, step: f.step.map((x, j) => (j === i ? omit(x, ["text"]) : x)) }));
+  };
+  const removeIng = (i: number) => {
+    set("ingredients", d.ingredients.filter((_, j) => j !== i));
+    setFlags((f) => ({ ...f, ing: f.ing.filter((_, j) => j !== i) }));
+  };
+  const removeStep = (i: number) => {
+    set("steps", d.steps.filter((_, j) => j !== i));
+    setFlags((f) => ({ ...f, step: f.step.filter((_, j) => j !== i) }));
+  };
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -64,29 +110,52 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
     onSave({ ...d, tags: tagText.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) });
   }
 
-  let host = sourceUrl;
+  let host = sourceUrl ?? "";
   try {
-    host = new URL(sourceUrl).hostname.replace(/^www\./, "");
+    host = new URL(host).hostname.replace(/^www\./, "");
   } catch {
     /* keep raw */
   }
+  const fromPhotos = !!photos?.length;
+  /** Links a yellow field to its "check" note, for screen readers. */
+  const unsure = (note: string | undefined, id: string) => (note ? { "aria-describedby": id } : {});
 
   return (
-    <form onSubmit={submit} className="mt-8 grid gap-6 lg:grid-cols-[1fr_18rem]">
-      {/* Original link: beside the form on wide screens, above it on phones */}
+    <form onSubmit={submit} className={`mt-8 grid gap-6 ${fromPhotos ? "lg:grid-cols-[1fr_26rem]" : "lg:grid-cols-[1fr_18rem]"}`}>
+      {/* The original: beside the form on wide screens, above it on phones */}
       <aside className="lg:order-2">
-        <div className="rounded-xl border border-rule bg-paper-deep/60 p-4 lg:sticky lg:top-20">
+        <div className="rounded-xl border border-rule bg-paper-deep/60 p-4 lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto">
           <p className="label">Original recipe</p>
-          <a href={sourceUrl} target="_blank" rel="noopener noreferrer"
-            className="tap flex items-center break-all font-semibold text-accent underline underline-offset-4">
-            {host} ↗
-          </a>
-          <p className="mt-2 text-sm text-ink-soft">
-            Open it side by side and check the quantities. The method has been rewritten in our own words.
-          </p>
-          <p className="mt-2 text-sm text-ink-soft">
-            Read from: {extraction.extraction_method === "json-ld" ? "the page's recipe data" : "the page text"}
-          </p>
+          {fromPhotos ? (
+            <>
+              <ul className="grid grid-cols-3 gap-2 lg:grid-cols-1">
+                {photos!.map((src, i) => (
+                  <li key={src}>
+                    <button type="button" onClick={() => setViewing(i)} aria-label={`Zoom photo ${i + 1} of the original`}
+                      className="block w-full overflow-hidden rounded-lg border border-rule bg-paper hover:opacity-90">
+                      <img src={src} alt="" className="h-32 w-full object-cover lg:h-auto lg:object-contain" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-sm text-ink-soft">
+                Tap a photo to zoom. The method keeps the original's own words, just tidied into steps.
+              </p>
+            </>
+          ) : (
+            <>
+              <a href={sourceUrl} target="_blank" rel="noopener noreferrer"
+                className="tap flex items-center break-all font-semibold text-accent underline underline-offset-4">
+                {host} ↗
+              </a>
+              <p className="mt-2 text-sm text-ink-soft">
+                Open it side by side and check the quantities. The method has been rewritten in our own words.
+              </p>
+              <p className="mt-2 text-sm text-ink-soft">
+                Read from: {extraction.extraction_method === "json-ld" ? "the page's recipe data" : "the page text"}
+              </p>
+            </>
+          )}
           {extraction.serving_suggestions?.length > 0 && (
             <div className="mt-4">
               <p className="label">Serve it with</p>
@@ -99,11 +168,20 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
       </aside>
 
       <div className="min-w-0 space-y-6 lg:order-1">
+        {fromPhotos && (
+          <p role="status" className={`rounded-lg p-3 ${unsureCount ? "border border-[#C99A00] bg-[#FFF4B8]" : "bg-paper-deep/60"}`}>
+            {unsureCount
+              ? <><strong>{unsureCount} {unsureCount === 1 ? "thing" : "things"} to check:</strong> Claude wasn't sure it read {unsureCount === 1 ? "it" : "them"} right, so {unsureCount === 1 ? "it's" : "they're"} in yellow. Compare with the photo and fix if needed — the yellow goes once you edit a field or tap “Looks right”.</>
+              : "Claude read everything clearly. Still give it a quick check against the photo."}
+          </p>
+        )}
         <section className="space-y-4">
           <div>
             <label className="label" htmlFor="title">Title</label>
-            <input id="title" required className="field font-display text-xl" value={d.title}
+            <input id="title" required {...unsure(flags.top.title, "unsure-title")}
+              className={`field font-display text-xl ${flags.top.title ? UNSURE : ""}`} value={d.title}
               onChange={(e) => set("title", e.target.value)} />
+            <UnsureNote id="unsure-title" note={flags.top.title} onOk={() => clearTop("title")} />
           </div>
           <fieldset ref={chapterRef} tabIndex={-1} className="space-y-2 outline-none">
             <legend className="text-xl font-semibold">
@@ -131,8 +209,10 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
               ([k, label]) => (
                 <div key={k}>
                   <label className="label" htmlFor={k}>{label}</label>
-                  <input id={k} type="number" inputMode="numeric" min={0} className="field"
+                  <input id={k} type="number" inputMode="numeric" min={0} {...unsure(flags.top[k], `unsure-${k}`)}
+                    className={`field ${flags.top[k] ? UNSURE : ""}`}
                     value={d[k] ?? ""} onChange={(e) => set(k, toNum(e.target.value))} />
+                  <UnsureNote id={`unsure-${k}`} note={flags.top[k]} onOk={() => clearTop(k)} />
                 </div>
               ),
             )}
@@ -146,24 +226,38 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
         <section>
           <h3 className="text-2xl font-semibold">Ingredients</h3>
           <div className="mt-3 space-y-3">
-            {d.ingredients.map((ing, i) => (
-              <fieldset key={i} className="grid grid-cols-[5rem_5.5rem_1fr] gap-2 rounded-lg border border-rule p-2 sm:grid-cols-[5rem_6rem_1fr_1fr_auto]">
-                <legend className="sr-only">Ingredient {i + 1}</legend>
-                <input aria-label="Quantity" placeholder="Qty" className="field" value={ing.qty ?? ""}
-                  onChange={(e) => setIng(i, { qty: e.target.value || null })} />
-                <input aria-label="Unit" placeholder="Unit" className="field" value={ing.unit ?? ""}
-                  onChange={(e) => setIng(i, { unit: e.target.value || null })} />
-                <input aria-label="Ingredient" placeholder="Ingredient" className="field" value={ing.item}
-                  onChange={(e) => setIng(i, { item: e.target.value })} />
-                <input aria-label="Preparation" placeholder="Prep, e.g. diced" className="field col-span-2 sm:col-span-1"
-                  value={ing.prep ?? ""} onChange={(e) => setIng(i, { prep: e.target.value || null })} />
-                <button type="button" className="btn-ghost px-3" aria-label={`Remove ${ing.item || "ingredient"}`}
-                  onClick={() => set("ingredients", d.ingredients.filter((_, j) => j !== i))}>✕</button>
-              </fieldset>
-            ))}
+            {d.ingredients.map((ing, i) => {
+              const f = flags.ing[i] ?? {};
+              const noteId = `unsure-ing-${i}`;
+              const cls = (part: string) => `field ${f[part] ? UNSURE : ""}`;
+              const desc = (part: string) => (f[part] ? { "aria-describedby": noteId } : {});
+              const notes = (["qty", "unit", "item", "prep"] as const).filter((k) => f[k]).map((k) => f[k]);
+              return (
+                <fieldset key={i} className={`grid grid-cols-[5rem_5.5rem_1fr] gap-2 rounded-lg border p-2 sm:grid-cols-[5rem_6rem_1fr_1fr_auto] ${notes.length ? "border-[#C99A00]" : "border-rule"}`}>
+                  <legend className="sr-only">Ingredient {i + 1}</legend>
+                  <input aria-label="Quantity" placeholder="Qty" className={cls("qty")} {...desc("qty")} value={ing.qty ?? ""}
+                    onChange={(e) => setIng(i, { qty: e.target.value || null })} />
+                  <input aria-label="Unit" placeholder="Unit" className={cls("unit")} {...desc("unit")} value={ing.unit ?? ""}
+                    onChange={(e) => setIng(i, { unit: e.target.value || null })} />
+                  <input aria-label="Ingredient" placeholder="Ingredient" className={cls("item")} {...desc("item")} value={ing.item}
+                    onChange={(e) => setIng(i, { item: e.target.value })} />
+                  <input aria-label="Preparation" placeholder="Prep, e.g. diced" className={`${cls("prep")} col-span-2 sm:col-span-1`} {...desc("prep")}
+                    value={ing.prep ?? ""} onChange={(e) => setIng(i, { prep: e.target.value || null })} />
+                  <button type="button" className="btn-ghost px-3" aria-label={`Remove ${ing.item || "ingredient"}`}
+                    onClick={() => removeIng(i)}>✕</button>
+                  {notes.length > 0 && (
+                    <UnsureNote id={noteId} note={[...new Set(notes)].join(" · ")} className="col-span-full"
+                      onOk={() => setFlags((fl) => ({ ...fl, ing: fl.ing.map((x, j) => (j === i ? {} : x)) }))} />
+                  )}
+                </fieldset>
+              );
+            })}
           </div>
           <button type="button" className="btn-ghost mt-3"
-            onClick={() => set("ingredients", [...d.ingredients, { qty: null, unit: null, item: "", prep: null }])}>
+            onClick={() => {
+              set("ingredients", [...d.ingredients, { qty: null, unit: null, item: "", prep: null }]);
+              setFlags((f) => ({ ...f, ing: [...f.ing, {}] }));
+            }}>
             + Add ingredient
           </button>
         </section>
@@ -171,15 +265,17 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
         <section>
           <label htmlFor="notes" className="text-2xl font-semibold font-display">Notes</label>
           <p className="text-sm text-ink-soft">Tips, substitutions and serving ideas. One per line — they show in the Family notes box.</p>
-          <textarea id="notes" rows={4} className="field mt-2 min-h-28 leading-relaxed" value={d.notes}
+          <textarea id="notes" rows={4} {...unsure(flags.top.notes, "unsure-notes")}
+            className={`field mt-2 min-h-28 leading-relaxed ${flags.top.notes ? UNSURE : ""}`} value={d.notes}
             onChange={(e) => set("notes", e.target.value)} />
+          <UnsureNote id="unsure-notes" note={flags.top.notes} onOk={() => clearTop("notes")} />
         </section>
 
         <section>
           <h3 className="text-2xl font-semibold">Method</h3>
           <ol className="mt-3 space-y-3">
             {d.steps.map((s, i) => (
-              <li key={i} className="rounded-lg border border-rule p-3">
+              <li key={i} className={`rounded-lg border p-3 ${flags.step[i]?.text ? "border-[#C99A00]" : "border-rule"}`}>
                 <div className="flex items-center gap-3">
                   <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent font-display font-semibold text-paper">
                     {i + 1}
@@ -191,16 +287,22 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
                       onChange={(e) => { const m = toNum(e.target.value); setStep(i, { timer_sec: m == null ? null : m * 60 }); }} />
                   </label>
                   <button type="button" className="btn-ghost px-3" aria-label={`Remove step ${i + 1}`}
-                    onClick={() => set("steps", d.steps.filter((_, j) => j !== i))}>✕</button>
+                    onClick={() => removeStep(i)}>✕</button>
                 </div>
                 <label className="sr-only" htmlFor={`step-${i}`}>Step {i + 1}</label>
-                <textarea id={`step-${i}`} rows={3} className="field mt-2 min-h-24 leading-relaxed"
+                <textarea id={`step-${i}`} rows={3} {...unsure(flags.step[i]?.text, `unsure-step-${i}`)}
+                  className={`field mt-2 min-h-24 leading-relaxed ${flags.step[i]?.text ? UNSURE : ""}`}
                   value={s.text} onChange={(e) => setStep(i, { text: e.target.value })} />
+                <UnsureNote id={`unsure-step-${i}`} note={flags.step[i]?.text}
+                  onOk={() => setFlags((fl) => ({ ...fl, step: fl.step.map((x, j) => (j === i ? omit(x, ["text"]) : x)) }))} />
               </li>
             ))}
           </ol>
           <button type="button" className="btn-ghost mt-3"
-            onClick={() => set("steps", [...d.steps, { n: d.steps.length + 1, text: "", timer_sec: null }])}>
+            onClick={() => {
+              set("steps", [...d.steps, { n: d.steps.length + 1, text: "", timer_sec: null }]);
+              setFlags((f) => ({ ...f, step: [...f.step, {}] }));
+            }}>
             + Add step
           </button>
         </section>
@@ -210,12 +312,40 @@ export function ReviewForm({ extraction, sourceUrl, chapters, saving, onSave, on
             className={`btn-primary flex-1 text-lg sm:flex-none ${hasChapter ? "" : "opacity-60"}`} disabled={saving}>
             {saving ? "Saving…" : "Save to book"}
           </button>
-          {!hasChapter && (
+          {!hasChapter ? (
             <span id="save-needs-chapter" className="hidden self-center text-sm text-ink-soft sm:inline">Pick a chapter first</span>
+          ) : unsureCount > 0 && (
+            <span className="hidden self-center rounded-md bg-[#FFF4B8] px-2 py-1 text-sm sm:inline">{unsureCount} yellow to check</span>
           )}
           <button type="button" className="btn-ghost" onClick={onCancel} disabled={saving}>Discard</button>
         </div>
       </div>
+      {viewing != null && photos && (
+        <PhotoViewer photos={photos} start={viewing} title={d.title || "Original recipe"} onClose={() => setViewing(null)} />
+      )}
     </form>
+  );
+}
+
+function omit(o: Flags, keys: string[]): Flags {
+  if (!keys.some((k) => k in o)) return o;
+  const out = { ...o };
+  keys.forEach((k) => delete out[k]);
+  return out;
+}
+
+/** "Check: could be 1/2 or 1/4 cup" under a yellow field, with "Looks right" for when Claude's reading is correct. */
+function UnsureNote({ id, note, onOk, className = "" }: { id: string; note?: string; onOk: () => void; className?: string }) {
+  if (!note) return null;
+  return (
+    <div className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 ${className}`}>
+      <p id={id} className="min-w-0 flex-1 basis-56 text-sm text-[#7A5600]">
+        <span aria-hidden>⚠ </span><strong>Check:</strong> {note}
+      </p>
+      <button type="button" onClick={onOk}
+        className="tap shrink-0 rounded-lg border border-[#C99A00] bg-paper px-3 text-sm font-semibold text-[#7A5600] hover:bg-[#FFF4B8]">
+        Looks right ✓
+      </button>
+    </div>
   );
 }

@@ -4,6 +4,7 @@ import { ingredientLine, minutes } from "../../lib/format";
 import { noteItems, type Block } from "./paginate";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 import { EditLink } from "./EditLink";
+import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
 
 /*
@@ -143,7 +144,8 @@ function Header({ recipe }: { recipe: BookRecipe }) {
           {recipe.variation_name ?? "Original"}
         </span>
         <span className="rounded-full border border-dashed border-rule px-3 py-1 text-ink-soft">Variations coming soon</span>
-        <span className="ml-auto">
+        <span className="ml-auto flex gap-2">
+          <OriginalLink recipe={recipe} />
           <EditLink recipeId={recipe.id} title={recipe.title} />
         </span>
       </div>

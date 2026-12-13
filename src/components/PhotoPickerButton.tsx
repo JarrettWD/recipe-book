@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { PhotoError, setRecipePhoto, timingLine, type PhotoProgress, type PhotoTimings } from "../lib/photos";
+import { copyText } from "../lib/copyText";
 import { CameraIcon } from "./CameraIcon";
 import { GalleryIcon } from "./GalleryIcon";
 
@@ -137,17 +138,7 @@ function ProgressPanel({ status, onClose }: { status: Exclude<Status, { kind: "i
   const at = current ? order.indexOf(current) : -1;
 
   async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Older browsers: select a hidden textarea and copy that.
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.append(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-    }
+    await copyText(text);
     setCopied(true);
   }
 

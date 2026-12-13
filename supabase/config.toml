@@ -7,6 +7,10 @@ project_id = "igamqvhcpcfuszqbrnne"
 # which works with Supabase's newer publishable keys.
 verify_jwt = false
 
+[functions.ask-moose]
+# Checks the caller's session itself and allows only members of the recipe's household.
+verify_jwt = false
+
 [functions.people]
 # Checks the caller's session itself and allows only the household's owner.
 verify_jwt = false

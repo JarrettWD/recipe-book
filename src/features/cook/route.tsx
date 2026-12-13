@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AskMooseButton } from "../moose/AskMoose";
 import { CustomTimerButton, HeadsUpToggle, PushOffer, PushStatus, StepTimerButtons, TimerAlerts, TimerBar } from "./CookTimers";
 import { startPushSync } from "./push";
 import { useNow, useTimers } from "./timers";
@@ -69,6 +70,7 @@ export function Component() {
             ← Back to book
           </Link>
           {recipe && <CustomTimerButton recipeId={recipe.id} recipeTitle={recipe.title} />}
+          {recipe && <AskMooseButton key={recipe.id} recipeId={recipe.id} recipeTitle={recipe.title} variant="header" />}
           <span
             className={`ml-auto flex items-center gap-2 text-sm ${wake === "on" ? "text-ink" : "text-accent"}`}
             role="status"

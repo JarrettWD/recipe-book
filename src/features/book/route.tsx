@@ -10,6 +10,8 @@ import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsPr
 import { FAVOURITES_MIN_AVERAGE, favouritesChapter } from "../../lib/chapters";
 import { photoLinks } from "../../lib/photos";
 import { PhotoChange } from "./RecipePhoto";
+import { AskMooseButton } from "../moose/AskMoose";
+import type { FamilyNote } from "../../lib/types";
 
 export function Component() {
   return (
@@ -67,6 +69,13 @@ function Book() {
   const photoChanged = useCallback(
     (id: string, photo: { hero_image_path: string; hero_image_at: string; heroUrl: string }) =>
       setOwn((list) => list?.map((r) => (r.id === id ? { ...r, ...photo } : r)) ?? null),
+    [],
+  );
+
+  // An answer from Moose saved as a family note: show it on that recipe's page.
+  const noteSaved = useCallback(
+    (id: string, note: FamilyNote) =>
+      setOwn((list) => list?.map((r) => (r.id === id ? { ...r, family_notes: [...(r.family_notes ?? []), note] } : r)) ?? null),
     [],
   );
 
@@ -163,6 +172,7 @@ function Book() {
           <span className="rounded-full bg-paper/90 px-2 py-0.5 text-xs text-ink-soft shadow-sm" aria-live="polite">
             {index + 1} / {recipes.length}
           </span>
+          <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="fab" onNoteSaved={noteSaved} />
           <Link
             to={`/cook/${current.id}`}
             aria-label="Start cooking"
@@ -175,6 +185,7 @@ function Book() {
           </Link>
         </div>
         <div className="sticky bottom-0 z-20 flex items-center gap-3 border-t border-rule bg-paper/95 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur short:hidden">
+          <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="bar" onNoteSaved={noteSaved} />
           <Link to={`/cook/${current.id}`} className="btn-cook flex-1">
             Start cooking
           </Link>
@@ -200,6 +211,7 @@ function Book() {
           rail={layout === "wide" ? <ChapterEdgeTabs {...tabProps} /> : undefined}
         />
       </div>
+      {current && <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
     </div>
   );
   };

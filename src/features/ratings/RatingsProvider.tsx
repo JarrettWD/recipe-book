@@ -19,6 +19,9 @@ interface RatingsState {
   tastes: Record<string, TasteProfile>;
   /** False for viewers: no "Who'll like this?" or allergy warnings */
   canSeeTastes: boolean;
+  /** Kids: the recipes they've asked for ("Request this!"), and asking / taking it back. */
+  requested: Set<string>;
+  toggleRequest(recipeId: string): Promise<void>;
   save(recipeId: string, memberId: string, stars: number, comment: string | null): Promise<boolean>;
   remove(recipeId: string, memberId: string): Promise<boolean>;
 }
@@ -36,6 +39,7 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [byRecipe, setByRecipe] = useState<RatingsByRecipe>({});
   const [tastes, setTastes] = useState<Record<string, TasteProfile>>({});
+  const [requested, setRequested] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   // The latest ratings, for rolling back without depending on a stale render.
@@ -69,6 +73,20 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
       live = false;
     };
   }, []);
+
+  // A kid's own meal requests (only kids make them).
+  const isKid = profile?.role === "kid";
+  useEffect(() => {
+    if (!isKid) return;
+    supabase
+      .from("meal_requests")
+      .select("recipe_id")
+      .eq("requested_by", profile!.id)
+      .then(({ data, error }) => {
+        if (error) return console.warn("Meal requests unavailable:", error.message);
+        setRequested(new Set((data ?? []).map((r) => r.recipe_id as string)));
+      });
+  }, [isKid, profile]);
 
   const showError = useCallback((message: string) => {
     setToast(message);
@@ -115,6 +133,29 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
     [showError],
   );
 
+  const toggleRequest = useCallback<RatingsState["toggleRequest"]>(
+    async (recipeId) => {
+      if (!profile) return;
+      const had = requested.has(recipeId);
+      const flip = (on: boolean) =>
+        setRequested((s) => {
+          const next = new Set(s);
+          if (on) next.add(recipeId);
+          else next.delete(recipeId);
+          return next;
+        });
+      flip(!had);
+      const { error } = had
+        ? await supabase.from("meal_requests").delete().eq("recipe_id", recipeId).eq("requested_by", profile.id)
+        : await supabase.from("meal_requests").insert({ recipe_id: recipeId, requested_by: profile.id, household_id: profile.household_id });
+      if (error) {
+        flip(had);
+        showError(`Couldn't ${had ? "take back" : "send"} that request: ${error.message}`);
+      }
+    },
+    [profile, requested, showError],
+  );
+
   const value = useMemo<RatingsState>(
     () => ({
       status,
@@ -128,10 +169,12 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
       ratingsFor: (id) => byRecipe[id] ?? NONE,
       tastes,
       canSeeTastes: !!profile && profile.role !== "viewer" && status === "ready",
+      requested,
+      toggleRequest,
       save,
       remove,
     }),
-    [status, members, profile, byRecipe, tastes, save, remove],
+    [status, members, profile, byRecipe, tastes, requested, toggleRequest, save, remove],
   );
 
   return (

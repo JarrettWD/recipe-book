@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { planMeal } from "../plan/api";
+import { dayLabel, fromIso, mondayOf } from "../plan/week";
 import { supabase } from "../../lib/supabase";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
@@ -24,7 +26,7 @@ import { chooseFanfare, chosenFanfare, FANFARES, fanfareName, fanfareTiming, pla
  * - Reduced motion: no spin, wobble, dance or confetti; the winner shows at once.
  */
 
-type Choice = Pick<RecipeRow, "id" | "title" | "chapter_id" | "prep_min" | "cook_min" | "total_min" | "dungeon_at" | "ingredients"> & {
+type Choice = Pick<RecipeRow, "id" | "title" | "chapter_id" | "prep_min" | "cook_min" | "total_min" | "dungeon_at" | "ingredients" | "servings"> & {
   chapters: Pick<Chapter, "name" | "colour"> | null;
 };
 
@@ -91,6 +93,20 @@ function Spin() {
   // Viewers (grandparents) can spin, but "Not tonight!" is for the family who eats it.
   const { profile } = useAuth();
   const mayVeto = !isViewer(profile);
+  // From "This week": spinning for one day, and the winner can go straight onto it.
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const forParam = params.get("for");
+  const planFor = forParam && /^\d{4}-\d{2}-\d{2}$/.test(forParam) && canEdit(profile) ? forParam : null;
+  const [planError, setPlanError] = useState<string | null>(null);
+  async function putOnPlan(r: Choice) {
+    if (!planFor || !profile) return;
+    setPlanError(null);
+    const { error } = await planMeal(profile, planFor, { recipe: r });
+    if (error) return setPlanError(`Couldn't plan it: ${error.message}`);
+    stopFanfare();
+    navigate(`/plan?week=${mondayOf(fromIso(planFor))}`);
+  }
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [all, setAll] = useState<Choice[] | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -127,7 +143,7 @@ function Spin() {
         supabase.from("chapters").select("*").order("sort_order"),
         supabase
           .from("recipes")
-          .select("id, title, chapter_id, prep_min, cook_min, total_min, dungeon_at, ingredients, chapters(name, colour)")
+          .select("id, title, chapter_id, prep_min, cook_min, total_min, dungeon_at, ingredients, servings, chapters(name, colour)")
           .is("parent_recipe_id", null)
           .is("dungeon_at", null), // never the Dungeon
       ]);
@@ -285,6 +301,14 @@ function Spin() {
       <h2 className="text-center text-[2.1rem] leading-tight font-bold tracking-wide whitespace-nowrap text-[#E0218A] sm:text-5xl" style={{ fontFamily: FONT }}>
         What's for dinner?
       </h2>
+      {planFor && (
+        <p className="mt-1 flex flex-wrap items-center justify-center gap-x-3 text-center text-lg font-semibold text-[#7A4E8C]">
+          <span>📅 Spinning for {dayLabel(planFor, "long")}</span>
+          <Link to={`/plan?week=${mondayOf(fromIso(planFor))}`} className="tap inline-flex items-center font-semibold text-[#E0218A] underline decoration-2 underline-offset-2">
+            Back to the plan
+          </Link>
+        </p>
+      )}
 
       {all.length === 0 ? (
         <div className="py-12 text-center">
@@ -479,6 +503,9 @@ function Spin() {
           onVeto={veto}
           onSpinAgain={spinAgain}
           onClose={() => setWinner(null)}
+          planFor={planFor}
+          planError={planError}
+          onPlan={() => void putOnPlan(winner)}
         />
       )}
 
@@ -752,8 +779,12 @@ function WinnerCard(props: {
   onClose: () => void;
   fanfare: FanfareId;
   fanfareStart: number;
+  /** Spinning for a day of the meal plan: a button to put the winner on it */
+  planFor: string | null;
+  planError: string | null;
+  onPlan: () => void;
 }) {
-  const { winner, canVeto, mayVeto, vetoUsed, celebrate, fanfare, fanfareStart, onVeto, onSpinAgain, onClose } = props;
+  const { winner, canVeto, mayVeto, vetoUsed, celebrate, fanfare, fanfareStart, onVeto, onSpinAgain, onClose, planFor, planError, onPlan } = props;
   // The card opens with the fanfare's first note; the pose is timed from when the fanfare began.
   const mooseMode = useMooseShow(1, fanfare, celebrate, fanfareStart);
   const openRef = useRef<HTMLAnchorElement>(null);
@@ -808,6 +839,12 @@ function WinnerCard(props: {
         )}
         <DancingMoose mode={mooseMode}className="mx-auto mt-1 h-[clamp(7.5rem,22svh,15rem)] w-auto" />
         <div className="mt-2 grid gap-2">
+          {planFor && (
+            <button type="button" className={`${pill} bg-[#2EC4B6] text-white hover:bg-[#25a99d]`} onClick={onPlan}>
+              📅 Put it on {dayLabel(planFor)}
+            </button>
+          )}
+          {planError && <p role="alert" className="text-[#E0218A]">{planError}</p>}
           <div className="grid grid-cols-2 gap-2">
             <Link ref={openRef} to={`/book/${winner.id}`} className={`${pill} bg-[#9B5DE5] text-white hover:bg-[#8746d9]`}>
               Open recipe

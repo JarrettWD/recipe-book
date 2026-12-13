@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from "react-router";
-import { canEdit, isOwner, useAuth } from "../lib/auth";
+import { canEdit, isOwner, isViewer, useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { SignIn } from "../features/auth/SignIn";
 import { NotLinked } from "../features/auth/NotLinked";
@@ -39,7 +39,7 @@ export function AppShell() {
           <h1 className="mr-auto truncate font-display text-lg font-semibold text-accent sm:text-2xl">
             {/* Phones: a small cookbook mark, so the search button fits beside the menu */}
             <span className="sr-only sm:hidden">Family Recipe Book</span>
-            <svg aria-hidden viewBox="0 0 24 24" className="size-7 sm:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+            <svg aria-hidden viewBox="0 0 24 24" className="hidden size-7" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
               <path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15Z" />
               <path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6M9 10.5h4" />
             </svg>
@@ -50,10 +50,29 @@ export function AppShell() {
             <NavLink to="/book" className={tab}>Book</NavLink>
             <NavLink to="/spin" className={spinTab} aria-label="Spin for dinner">
               <WheelIcon className="size-5" />
-              <span className="ml-1.5 sm:hidden">Spin</span>
+
               <span className="ml-1.5 hidden whitespace-nowrap sm:inline">Spin for dinner</span>
             </NavLink>
-            {canEdit(profile) && <NavLink to="/import" className={tab}>Import</NavLink>}
+            {!isViewer(profile) && (
+              // The plan and its shopping list share one menu item.
+              <NavLink to="/plan" className={() => tab({ isActive: /^\/(plan|list)\b/.test(location.pathname) })} aria-label="This week" title="This week: meal plan and shopping list">
+                <svg aria-hidden viewBox="0 0 24 24" className="size-6 md:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+                  <path d="M3.5 9.5h17M8 3v4M16 3v4M7.5 13h2M11 13h2M14.5 13h2M7.5 16.5h2M11 16.5h2" />
+                </svg>
+                <span className="hidden whitespace-nowrap md:inline">This week</span>
+              </NavLink>
+            )}
+            {canEdit(profile) && (
+              <NavLink to="/import" className={tab} aria-label="Import" title="Import a recipe">
+                {/* Phones: a page with a plus, so everything fits */}
+                <svg aria-hidden viewBox="0 0 24 24" className="size-6 sm:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+                  <path d="M14 3v5h5M12 11v6M9 14h6" />
+                </svg>
+                <span className="hidden sm:inline">Import</span>
+              </NavLink>
+            )}
             {isOwner(profile) && (
               <NavLink to="/people" className={tab} aria-label="People" title="People: logins and roles">
                 {/* Phones and tablets: two heads, so the title still fits */}

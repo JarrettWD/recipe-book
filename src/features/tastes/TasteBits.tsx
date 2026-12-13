@@ -26,7 +26,9 @@ export function useVerdicts(recipe: RecipeForTaste): Verdict[] {
   }, [recipe, members, tastes, canSeeTastes]);
 }
 
-export function WhoLikes({ recipe }: { recipe: RecipeForTaste }) {
+/** `compact`: no heading or border, and the reason only appears once a face is tapped (for the meal plan,
+ *  which isn't a measured book page). */
+export function WhoLikes({ recipe, compact = false }: { recipe: RecipeForTaste; compact?: boolean }) {
   const verdicts = useVerdicts(recipe);
   const [picked, setPicked] = useState<string | null>(null);
   const headingId = useId();
@@ -34,12 +36,12 @@ export function WhoLikes({ recipe }: { recipe: RecipeForTaste }) {
   const shown = verdicts.find((v) => v.member.id === picked);
 
   return (
-    <div className="border-t border-rule/70 pt-3" role="group" aria-labelledby={headingId}>
-      <div className="flex h-9 items-center justify-between gap-2">
+    <div className={compact ? "" : "border-t border-rule/70 pt-3"} role="group" aria-labelledby={headingId} aria-label={compact ? "Who'll like this?" : undefined}>
+      <div className={compact ? "sr-only" : "flex h-9 items-center justify-between gap-2"}>
         <h4 id={headingId} className="font-display text-lg font-semibold">Who'll like this?</h4>
-        <Link to="/tastes" className="tap inline-flex items-center rounded-lg px-2 text-base font-semibold text-accent hover:bg-paper-deep">
+        {!compact && <Link to="/tastes" className="tap inline-flex items-center rounded-lg px-2 text-base font-semibold text-accent hover:bg-paper-deep">
           <span className="pointer-events-none">Tastes</span>
-        </Link>
+        </Link>}
       </div>
       <div className="flex flex-wrap gap-2 pt-1">
         {verdicts.map((v) => {
@@ -60,9 +62,13 @@ export function WhoLikes({ recipe }: { recipe: RecipeForTaste }) {
           );
         })}
       </div>
-      <p className="line-clamp-3 h-[4.5rem] pt-1.5 text-base leading-snug text-ink-soft" aria-live="polite">
-        {shown ? reasonText(shown) : "Tap a face to see why."}
-      </p>
+      {compact ? (
+        <p className="pt-1.5 text-base leading-snug text-ink-soft empty:hidden" aria-live="polite">{shown ? reasonText(shown) : ""}</p>
+      ) : (
+        <p className="line-clamp-3 h-[4.5rem] pt-1.5 text-base leading-snug text-ink-soft" aria-live="polite">
+          {shown ? reasonText(shown) : "Tap a face to see why."}
+        </p>
+      )}
     </div>
   );
 }

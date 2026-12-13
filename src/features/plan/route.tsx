@@ -1,0 +1,514 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
+import { supabase } from "../../lib/supabase";
+import { canEdit, useAuth } from "../../lib/auth";
+import type { Profile } from "../../lib/types";
+import { RatingsProvider } from "../ratings/RatingsProvider";
+import { AllergyWarning, useVerdicts, WhoLikes } from "../tastes/TasteBits";
+import { buildList } from "./shopping";
+import { planMeal, useLive, type PlanRecipe } from "./api";
+import { addDays, dayLabel, iso, weekDays, weekFrom, weekName, weekSub } from "./week";
+
+/*
+ * "This week": one dinner a day, Monday to Sunday, with arrows (or a swipe) for other weeks.
+ * - Owner/Editor: plan a day from a recipe, the wheel, or a typed meal ("Takeout"), set how many it
+ *   serves, make the shopping list, and plan or turn down the kids' requests.
+ * - Kid: sees the plan, asks for recipes ("Request this!") and takes their requests back.
+ * - Viewer: not here (the menu hides it and the database refuses).
+ * Changes from other phones show up straight away.
+ */
+
+
+type PlanRow = { id: string; day: string; recipe_id: string | null; title: string; servings: number | null; recipes: PlanRecipe | null };
+type RequestRow = { id: string; recipe_id: string; requested_by: string; requester_name: string; recipes: PlanRecipe | null };
+export type PickRecipe = PlanRecipe & { variation_name: string | null; chapters: { name: string; colour: string } | null };
+
+const TYPED = ["Takeout", "Leftovers", "Out with friends", "Eating out", "Pizza night", "Clean out the fridge"];
+const SWIPE_PX = 60;
+
+export function Component() {
+  const { profile } = useAuth();
+  if (!profile || profile.role === "viewer") return <Navigate to="/book" replace />;
+  return (
+    <RatingsProvider>
+      <Planner me={profile} />
+    </RatingsProvider>
+  );
+}
+
+const RECIPE_COLS = "id, title, servings, ingredients";
+
+function Planner({ me }: { me: Profile }) {
+  const editor = canEdit(me);
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const week = weekFrom(params.get("week"));
+  const days = weekDays(week);
+  const today = iso(new Date());
+
+  const [plan, setPlan] = useState<Record<string, PlanRow> | null>(null);
+  const [requests, setRequests] = useState<RequestRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [picking, setPicking] = useState<{ day: string } | { request: true } | null>(null);
+  const [placing, setPlacing] = useState<RequestRow | null>(null);
+  const [making, setMaking] = useState(false);
+
+  // Saves still on their way: a reload meanwhile would show an older number, so it waits for them.
+  const pending = useRef(0);
+  const load = useCallback(async () => {
+    if (pending.current > 0) return;
+    const [p, r] = await Promise.all([
+      supabase
+        .from("meal_plan")
+        .select(`id, day, recipe_id, title, servings, recipes(${RECIPE_COLS})`)
+        .eq("slot", "dinner")
+        .gte("day", week)
+        .lte("day", addDays(week, 6)),
+      supabase.from("meal_requests").select(`id, recipe_id, requested_by, requester_name, recipes(${RECIPE_COLS})`).order("created_at"),
+    ]);
+    if (p.error || r.error) return setError((p.error ?? r.error)!.message);
+    if (pending.current > 0) return;
+    setError(null);
+    setPlan(Object.fromEntries(((p.data ?? []) as unknown as PlanRow[]).map((row) => [row.day, row])));
+    setRequests((r.data ?? []) as unknown as RequestRow[]);
+  }, [week]);
+  useLive(["meal_plan", "meal_requests"], `plan-${week}`, load);
+
+  const say = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 5000);
+  };
+  const check = (res: { error: { message: string } | null }, what: string) => {
+    if (res.error) say(`Couldn't ${what}: ${res.error.message}`);
+    return !res.error;
+  };
+
+  async function put(day: string, meal: { recipe: PlanRecipe } | { title: string }) {
+    if (check(await planMeal(me, day, meal), "plan that")) await load();
+  }
+  async function setServings(row: PlanRow, n: number) {
+    setPlan((p) => (p ? { ...p, [row.day]: { ...row, servings: n } } : p));
+    pending.current++;
+    const res = await supabase.from("meal_plan").update({ servings: n }).eq("id", row.id);
+    pending.current--;
+    check(res, "change the servings");
+    if (pending.current === 0) await load();
+  }
+  async function clearDay(row: PlanRow) {
+    if (check(await supabase.from("meal_plan").delete().eq("id", row.id), "clear that day")) await load();
+  }
+  async function dropRequest(req: RequestRow) {
+    if (check(await supabase.from("meal_requests").delete().eq("id", req.id), "remove that request")) await load();
+  }
+  async function placeRequest(req: RequestRow, day: string) {
+    if (!req.recipes) return;
+    setPlacing(null);
+    if (!check(await planMeal(me, day, { recipe: req.recipes }), "plan that")) return;
+    await supabase.from("meal_requests").delete().eq("id", req.id);
+    say(`${req.recipes.title} is on ${dayLabel(day, "long")}. ${req.requester_name || "They"} will be pleased!`);
+    await load();
+  }
+  async function request(recipe: PickRecipe) {
+    const res = await supabase.from("meal_requests").insert({ recipe_id: recipe.id, requested_by: me.id, household_id: me.household_id });
+    if (res.error?.code === "23505") return say(`You've already asked for ${recipe.title}.`);
+    if (check(res, "send that request")) {
+      say(`Asked for ${recipe.title}!`);
+      await load();
+    }
+  }
+  async function makeList() {
+    if (!plan) return;
+    setMaking(true);
+    const res = await buildList(week, Object.values(plan).map((r) => ({ servings: r.servings, recipe: r.recipes })));
+    setMaking(false);
+    if (res.error) return say(`Couldn't make the list: ${res.error}`);
+    navigate(`/list?week=${week}`);
+  }
+
+  // Swipe left/right for the next/previous week.
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const goWeek = (n: number) => setParams({ week: addDays(week, 7 * n) }, { replace: true });
+
+  const planned = plan ? Object.values(plan) : [];
+  const recipesPlanned = planned.filter((r) => r.recipes).length;
+  const mine = requests.filter((r) => r.requested_by === me.id);
+
+  return (
+    <div
+      className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-6 sm:py-6"
+      onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+      onTouchEnd={(e) => {
+        const s = touch.current;
+        touch.current = null;
+        if (!s || (e.target as HTMLElement).closest("input, textarea, dialog")) return;
+        const dx = e.changedTouches[0].clientX - s.x;
+        const dy = e.changedTouches[0].clientY - s.y;
+        if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy) * 1.5) goWeek(dx < 0 ? 1 : -1);
+      }}
+    >
+      {/* Which week */}
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => goWeek(-1)} aria-label="Previous week" className="tap grid size-12 shrink-0 place-items-center rounded-full border border-rule bg-paper text-2xl hover:bg-paper-deep">
+          ‹
+        </button>
+        <div className="min-w-0 flex-1 text-center">
+          <h2 className="truncate font-display text-3xl font-semibold sm:text-4xl">{weekName(week)}</h2>
+          <p className="text-ink-soft">{weekSub(week)}</p>
+        </div>
+        <button type="button" onClick={() => goWeek(1)} aria-label="Next week" className="tap grid size-12 shrink-0 place-items-center rounded-full border border-rule bg-paper text-2xl hover:bg-paper-deep">
+          ›
+        </button>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        {week !== weekFrom(null) && (
+          <button type="button" className="btn-ghost h-12" onClick={() => setParams({}, { replace: true })}>Back to this week</button>
+        )}
+        {editor ? (
+          <button type="button" className="btn-primary h-12 text-lg" disabled={!plan || making} onClick={() => void makeList()}
+            title={recipesPlanned ? undefined : "Plan some recipes first, or add your own items on the list"}>
+            🛒 {making ? "Making the list…" : "Make shopping list"}
+          </button>
+        ) : (
+          <Link to={`/list?week=${week}`} className="btn-primary h-12 text-lg">🛒 Shopping list</Link>
+        )}
+        {editor && <Link to={`/list?week=${week}`} className="btn-ghost h-12">Open the list</Link>}
+        {!editor && (
+          <button type="button" className="btn-ghost h-12 text-lg" onClick={() => setPicking({ request: true })}>🙋 Request a meal</button>
+        )}
+      </div>
+
+      {error && <p role="alert" className="mt-4 rounded-lg bg-accent/10 p-3 text-accent">Couldn't load the plan: {error}</p>}
+
+      {/* Kids' requests */}
+      {editor && requests.length > 0 && (
+        <Card title={`Requests from the kids (${requests.length})`} className="border-[#2F7D4F]/40 bg-[#E3F2E7]/60">
+          <ul className="divide-y divide-rule/70">
+            {requests.map((req) => (
+              <li key={req.id} className="flex flex-wrap items-center gap-2 py-2">
+                <p className="w-full min-w-0 text-lg sm:w-auto sm:flex-1">
+                  <span aria-hidden>🙋 </span>
+                  <strong>{req.requester_name || "Someone"}</strong> asked for{" "}
+                  {req.recipes ? <Link to={`/book/${req.recipe_id}`} className="font-semibold text-accent underline underline-offset-2">{req.recipes.title}</Link> : "a recipe"}
+                </p>
+                <button type="button" className="btn-primary h-12" disabled={!req.recipes} onClick={() => setPlacing(req)}>Plan it</button>
+                <button type="button" className="btn-ghost h-12" onClick={() => void dropRequest(req)}>No thanks</button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {!editor && mine.length > 0 && (
+        <Card title="You asked for" className="border-[#2F7D4F]/40 bg-[#E3F2E7]/60">
+          <ul className="divide-y divide-rule/70">
+            {mine.map((req) => (
+              <li key={req.id} className="flex items-center gap-2 py-2">
+                <p className="min-w-0 flex-1 text-lg font-semibold">{req.recipes?.title ?? "A recipe"}</p>
+                <button type="button" className="btn-ghost h-12" onClick={() => void dropRequest(req)}>Take back</button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {!plan && !error && <p className="mt-6 text-center text-ink-soft" role="status">Loading the week…</p>}
+      {plan && (
+        <ul className="mt-4 grid gap-3 md:grid-cols-2">
+          {days.map((day) => {
+            const row = plan[day];
+            return (
+              <li key={day} className={`rounded-2xl border bg-white/55 p-3 sm:p-4 ${day === today ? "border-accent border-2" : "border-rule"}`}>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-display text-xl font-semibold">{dayLabel(day, "long")}</h3>
+                  {day === today && <span className="rounded-full bg-accent px-2.5 py-0.5 text-sm font-semibold text-paper">Today</span>}
+                </div>
+                {row ? (
+                  <PlannedDay row={row} editor={editor} onServings={(n) => void setServings(row, n)}
+                    onChange={() => setPicking({ day })} onClear={() => void clearDay(row)} />
+                ) : editor ? (
+                  <button type="button" onClick={() => setPicking({ day })}
+                    className="tap mt-2 flex h-16 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-rule text-lg font-semibold text-ink-soft hover:border-accent hover:text-accent">
+                    <span aria-hidden className="text-2xl">＋</span> Plan dinner
+                  </button>
+                ) : (
+                  <p className="mt-2 text-ink-soft">Nothing planned yet.</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-4 text-center text-sm text-ink-soft">Swipe sideways or use the arrows for other weeks.</p>
+
+      {picking && (
+        <PlanPicker
+          heading={"day" in picking ? `Dinner on ${dayLabel(picking.day)}` : "Ask for a meal"}
+          mode={"day" in picking ? "plan" : "request"}
+          onRecipe={(r) => {
+            setPicking(null);
+            if ("day" in picking) void put(picking.day, { recipe: r });
+            else void request(r);
+          }}
+          onText={(title) => {
+            setPicking(null);
+            if ("day" in picking) void put(picking.day, { title });
+          }}
+          onSpin={() => "day" in picking && navigate(`/spin?for=${picking.day}`)}
+          onClose={() => setPicking(null)}
+        />
+      )}
+      {placing && (
+        <DayChooser
+          heading={`Which day for ${placing.recipes?.title ?? "it"}?`}
+          days={days}
+          plan={plan ?? {}}
+          onPick={(day) => void placeRequest(placing, day)}
+          onClose={() => setPlacing(null)}
+        />
+      )}
+      {toast && (
+        <div role="status" className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-md rounded-xl bg-ink px-4 py-3 text-paper shadow-lg">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Card({ title, className = "", children }: { title: string; className?: string; children: ReactNode }) {
+  return (
+    <section className={`mt-4 rounded-2xl border p-3 sm:p-4 ${className}`}>
+      <h3 className="font-display text-xl font-semibold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function PlannedDay({ row, editor, onServings, onChange, onClear }: {
+  row: PlanRow;
+  editor: boolean;
+  onServings: (n: number) => void;
+  onChange: () => void;
+  onClear: () => void;
+}) {
+  const r = row.recipes;
+  return (
+    <div className="mt-1">
+      {r ? (
+        <Link to={`/book/${r.id}`} className="inline-flex min-h-11 items-center text-xl font-semibold text-accent underline decoration-2 underline-offset-4">
+          {r.title}
+        </Link>
+      ) : (
+        <p className="flex min-h-11 items-center text-xl font-semibold">
+          <span aria-hidden className="mr-2">🍽️</span>
+          {row.title}
+        </p>
+      )}
+      {r && (r.servings ? (
+        editor ? (
+          <div className="mt-1 flex items-center gap-2">
+            <button type="button" aria-label="Fewer servings" disabled={(row.servings ?? r.servings) <= 1}
+              onClick={() => onServings(Math.max(1, (row.servings ?? r.servings!) - 1))}
+              className="tap grid size-12 place-items-center rounded-full border border-rule bg-paper text-2xl font-semibold hover:bg-paper-deep disabled:opacity-40">−</button>
+            <p className="min-w-28 text-center text-lg" aria-live="polite">Serves <strong>{row.servings ?? r.servings}</strong></p>
+            <button type="button" aria-label="More servings" disabled={(row.servings ?? r.servings) >= 99}
+              onClick={() => onServings(Math.min(99, (row.servings ?? r.servings!) + 1))}
+              className="tap grid size-12 place-items-center rounded-full border border-rule bg-paper text-2xl font-semibold hover:bg-paper-deep disabled:opacity-40">+</button>
+            {row.servings && row.servings !== r.servings && <span className="text-sm text-ink-soft">(recipe: {r.servings})</span>}
+          </div>
+        ) : (
+          <p className="text-ink-soft">Serves {row.servings ?? r.servings}</p>
+        )
+      ) : (
+        <p className="text-sm text-ink-soft">The recipe doesn't say how many it serves, so the list uses its amounts as written.</p>
+      ))}
+      {r && <AllergyWarning recipe={r} className="mt-2" />}
+      {r && (
+        <div className="mt-2">
+          <WhoLikes recipe={r} compact />
+        </div>
+      )}
+      {editor && (
+        <div className="mt-3 flex gap-2">
+          <button type="button" className="btn-ghost h-12 flex-1" onClick={onChange}>Change</button>
+          <button type="button" className="btn-ghost h-12 flex-1" onClick={onClear}>Clear</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Bottom sheet on phones, centred on tablets. */
+function Sheet({ heading, onClose, children, footer }: { heading: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return createPortal(
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="m-0 mt-auto flex h-[88dvh] max-h-none w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-paper p-0 text-ink shadow-2xl backdrop:bg-ink/45 sm:m-auto sm:h-[min(85dvh,48rem)] sm:w-[min(40rem,calc(100vw-2rem))] sm:rounded-3xl"
+    >
+      <div className="flex shrink-0 items-center gap-3 border-b border-rule px-4 py-2">
+        <h2 id={titleId} className="min-w-0 flex-1 truncate font-display text-2xl font-semibold">{heading}</h2>
+        <button type="button" onClick={() => ref.current?.close()} aria-label="Close" className="tap grid size-12 shrink-0 place-items-center rounded-full text-3xl text-ink-soft hover:bg-paper-deep">
+          ×
+        </button>
+      </div>
+      {children}
+      {footer}
+    </dialog>,
+    document.body,
+  );
+}
+
+let recipeCache: PickRecipe[] | null = null;
+
+function PlanPicker({ heading, mode, onRecipe, onText, onSpin, onClose }: {
+  heading: string;
+  mode: "plan" | "request";
+  onRecipe: (r: PickRecipe) => void;
+  onText: (title: string) => void;
+  onSpin: () => void;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<"recipe" | "type">("recipe");
+  const [recipes, setRecipes] = useState<PickRecipe[] | null>(recipeCache);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [typed, setTyped] = useState("");
+  const searchId = useId();
+  const typedId = useId();
+
+  useEffect(() => {
+    supabase
+      .from("recipes")
+      .select(`${RECIPE_COLS}, variation_name, chapters(name, colour)`)
+      .is("dungeon_at", null)
+      .order("title")
+      .then(({ data, error }) => {
+        if (error) return setError(error.message);
+        recipeCache = (data ?? []) as unknown as PickRecipe[];
+        setRecipes(recipeCache);
+      });
+  }, []);
+
+  const shown = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return (recipes ?? []).filter((r) => {
+      const hay = `${r.title} ${r.variation_name ?? ""} ${r.chapters?.name ?? ""} ${r.ingredients.map((i) => i.item).join(" ")}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [recipes, q]);
+
+  function submitTyped(e: FormEvent) {
+    e.preventDefault();
+    if (typed.trim()) onText(typed);
+  }
+
+  const tabBtn = (key: typeof tab, label: string) => (
+    <button type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+      className={`tap flex-1 rounded-xl border-2 px-3 text-base font-semibold ${tab === key ? "border-accent bg-accent text-paper" : "border-rule bg-white/70 hover:bg-paper-deep"}`}>
+      {label}
+    </button>
+  );
+
+  return (
+    <Sheet heading={heading} onClose={onClose}>
+      {mode === "plan" && (
+        <div className="flex shrink-0 gap-2 border-b border-rule px-3 py-3" role="tablist" aria-label="How to choose">
+          {tabBtn("recipe", "📖 A recipe")}
+          <button type="button" onClick={onSpin} className="tap flex-1 rounded-xl border-2 border-[#FFB703] bg-[#FFF7D6] px-3 text-base font-semibold hover:bg-[#FFEFB0]">
+            🎡 Spin the wheel
+          </button>
+          {tabBtn("type", "✏️ Type a meal")}
+        </div>
+      )}
+      {tab === "recipe" ? (
+        <>
+          <div className="shrink-0 px-4 pt-3">
+            <label htmlFor={searchId} className="sr-only">Search recipes</label>
+            <input id={searchId} type="search" className="field h-12 text-lg" placeholder="Search recipes or ingredients" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            {error && <p role="alert" className="rounded-lg bg-accent/10 p-3 text-accent">Couldn't load the recipes: {error}</p>}
+            {!recipes && !error && <p className="text-ink-soft" role="status">Loading…</p>}
+            {recipes && shown.length === 0 && <p className="text-ink-soft">No recipes match “{q}”.</p>}
+            <ul className="space-y-2">
+              {shown.map((r) => <PickRow key={r.id} recipe={r} action={mode === "plan" ? "Plan" : "Request"} onPick={() => onRecipe(r)} />)}
+            </ul>
+          </div>
+        </>
+      ) : (
+        <form onSubmit={submitTyped} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <p className="text-ink-soft">Tap one, or type your own.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {TYPED.map((t) => (
+              <button key={t} type="button" onClick={() => onText(t)} className="tap rounded-full border-2 border-rule bg-white/70 px-4 text-lg font-semibold hover:bg-paper-deep">
+                {t}
+              </button>
+            ))}
+          </div>
+          <label htmlFor={typedId} className="label mt-6">Your own</label>
+          <div className="flex gap-2">
+            <input id={typedId} className="field h-12 text-lg" maxLength={80} placeholder="e.g. Grandma's for dinner" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+            <button type="submit" className="btn-primary h-12 shrink-0 px-6 text-lg" disabled={!typed.trim()}>Plan</button>
+          </div>
+        </form>
+      )}
+    </Sheet>
+  );
+}
+
+/** One recipe in the picker, with a quick heads-up when someone won't like it. */
+function PickRow({ recipe, action, onPick }: { recipe: PickRecipe; action: string; onPick: () => void }) {
+  const verdicts = useVerdicts(recipe);
+  const allergic = verdicts.filter((v) => v.hits.allergies.length).map((v) => v.member.display_name);
+  const headsUp = verdicts.filter((v) => v.face === "headsUp" && !v.hits.allergies.length).map((v) => v.member.display_name);
+  return (
+    <li>
+      <button type="button" onClick={onPick} className="tap flex w-full items-center gap-3 rounded-xl border border-rule bg-white/70 px-3 py-2 text-left hover:bg-paper-deep">
+        <span aria-hidden className="size-3.5 shrink-0 rounded-full" style={{ background: recipe.chapters?.colour ?? "#ccc" }} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-lg leading-tight font-semibold">
+            {recipe.title}
+            {recipe.variation_name && <span className="font-normal text-ink-soft"> ({recipe.variation_name})</span>}
+          </span>
+          <span className="block text-sm text-ink-soft">
+            {[recipe.chapters?.name, recipe.servings ? `serves ${recipe.servings}` : null].filter(Boolean).join(" · ")}
+            {allergic.length > 0 && <span className="font-semibold text-[#B42318]"> · ⚠ allergy: {allergic.join(", ")}</span>}
+            {headsUp.length > 0 && <span className="text-[#9A3412]"> · 😬 {headsUp.join(", ")}</span>}
+          </span>
+        </span>
+        <span className="shrink-0 rounded-lg bg-accent px-3 py-2 font-semibold text-paper">{action}</span>
+      </button>
+    </li>
+  );
+}
+
+function DayChooser({ heading, days, plan, onPick, onClose }: {
+  heading: string;
+  days: string[];
+  plan: Record<string, PlanRow>;
+  onPick: (day: string) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet heading={heading} onClose={onClose}>
+      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
+        {days.map((day) => (
+          <li key={day}>
+            <button type="button" onClick={() => onPick(day)} className="tap flex w-full items-center gap-3 rounded-xl border border-rule bg-white/70 px-4 py-3 text-left hover:bg-paper-deep">
+              <span className="w-40 shrink-0 text-lg font-semibold">{dayLabel(day, "long")}</span>
+              <span className="min-w-0 flex-1 truncate text-ink-soft">{plan[day] ? `Replaces ${plan[day].title}` : "Free"}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { FamilyMember, Rating } from "../../lib/types";
 import { familyAverage, isKidApproved, useRatings } from "./RatingsProvider";
 import { WhoLikes } from "../tastes/TasteBits";
+import { RequestButton } from "../plan/RequestButton";
 import type { RecipeForTaste } from "../tastes/match";
 
 /*
@@ -87,6 +88,7 @@ export function FamilyRatings({ recipeId, recipe }: { recipeId: string; /** For 
       </ul>
 
       {recipe && <WhoLikes recipe={recipe} />}
+      {recipe && <RequestButton recipeId={recipeId} className="mt-3" />}
 
       {editing && (
         <RatingDialog recipeId={recipeId} member={editing} rating={ratings[editing.id]} onClose={() => setEditing(null)} />

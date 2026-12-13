@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { CustomTimerButton, HeadsUpToggle, StepTimerButtons, TimerAlerts, TimerBar } from "./CookTimers";
+import { useNow, useTimers } from "./timers";
 import { Link, useParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { ingredientLine, minutes } from "../../lib/format";
@@ -18,6 +20,15 @@ export function Component() {
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const wake = useWakeLock();
+  const timers = useTimers();
+  const now = useNow(timers.some((t) => t.pausedLeft == null));
+  const [highlight, setHighlight] = useState<number | null>(null);
+
+  function goToStep(n: number) {
+    setHighlight(n);
+    document.getElementById(`step-${n}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => setHighlight((h) => (h === n ? null : h)), 4000);
+  }
 
   useEffect(() => {
     supabase
@@ -38,18 +49,23 @@ export function Component() {
 
   return (
     <div className="h-dvh overflow-y-auto bg-paper">
-      <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-rule bg-paper/95 px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur">
-        <Link to={id ? `/book/${id}` : "/book"} className="btn-ghost text-lg">
-          ← Back to book
-        </Link>
-        <span
-          className={`ml-auto flex items-center gap-2 text-sm ${wake === "on" ? "text-ink" : "text-accent"}`}
-          role="status"
-        >
-          <span aria-hidden className={`size-2.5 rounded-full ${wake === "on" ? "bg-green-600" : "bg-accent"}`} />
-          {WAKE_TEXT[wake]}
-        </span>
-      </header>
+      <div className="sticky top-0 z-10">
+        <header className="relative z-20 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule bg-paper/95 px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur">
+          <Link to={id ? `/book/${id}` : "/book"} className="btn-ghost text-lg">
+            ← Back to book
+          </Link>
+          {recipe && <CustomTimerButton recipeId={recipe.id} recipeTitle={recipe.title} />}
+          <span
+            className={`ml-auto flex items-center gap-2 text-sm ${wake === "on" ? "text-ink" : "text-accent"}`}
+            role="status"
+          >
+            <span aria-hidden className={`size-2.5 rounded-full ${wake === "on" ? "bg-green-600" : "bg-accent"}`} />
+            {WAKE_TEXT[wake]}
+          </span>
+        </header>
+        <TimerBar timers={timers} now={now} recipeId={id ?? ""} />
+      </div>
+      {recipe && <TimerAlerts timers={timers} now={now} steps={recipe.steps} recipeId={recipe.id} onNextStep={goToStep} />}
 
       {error && <p role="alert" className="p-6 text-xl text-accent">Couldn't open this recipe: {error}</p>}
       {!recipe && !error && <p className="p-6 text-xl text-ink-soft">Loading…</p>}
@@ -97,19 +113,21 @@ export function Component() {
 
           <section className="mt-10">
             <h2 className="border-b-2 border-cook pb-1 text-3xl font-semibold">Method</h2>
+            <p className="mt-2 text-base text-ink-soft">Tap ⏱ on a step to start its timer. Several can run at once.</p>
+            <HeadsUpToggle />
             <ol className="mt-4 space-y-8">
               {recipe.steps.map((s) => (
-                <li key={s.n} className="flex gap-4">
+                <li
+                  key={s.n}
+                  id={`step-${s.n}`}
+                  className={`-mx-3 flex scroll-mt-48 gap-4 rounded-2xl px-3 py-2 transition-colors duration-700 ${highlight === s.n ? "bg-cook/15" : ""}`}
+                >
                   <span className="grid size-12 shrink-0 place-items-center rounded-full bg-cook font-display text-2xl font-semibold text-paper">
                     {s.n}
                   </span>
                   <div className="pt-1.5">
                     <p>{s.text}</p>
-                    {s.timer_sec ? (
-                      <p className="mt-2 inline-block rounded-lg bg-paper-deep px-3 py-1 text-lg text-ink-soft">
-                        ⏱ {minutes(Math.round(s.timer_sec / 60))}
-                      </p>
-                    ) : null}
+                    <StepTimerButtons step={s} recipeId={recipe.id} recipeTitle={recipe.title} timers={timers} now={now} />
                   </div>
                 </li>
               ))}

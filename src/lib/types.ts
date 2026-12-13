@@ -108,6 +108,8 @@ export interface FamilyMember {
   display_name: string;
   is_kid: boolean;
   sort_order: number;
+  /** The login this name belongs to, if any (a kid can only rate as this name) */
+  profile_id?: string | null;
 }
 
 /** One family member's rating of one recipe. */
@@ -122,5 +124,9 @@ export interface Profile {
   id: string;
   household_id: string;
   display_name: string;
-  role: "owner" | "editor" | "kid";
+  role: Role;
+  /** Set when the login was made (or its password reset) with a temporary password */
+  must_change_password?: boolean;
 }
+
+export type Role = "owner" | "editor" | "kid" | "viewer";

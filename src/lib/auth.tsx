@@ -26,7 +26,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const { data, error } = await supabase
       .from("profiles")
-      .select("id, household_id, display_name, role")
+      .select("*")
       .eq("id", s.user.id)
       .maybeSingle();
     setProfileError(error ? error.message : null);
@@ -62,6 +62,20 @@ export function useAuth(): AuthState {
   return ctx;
 }
 
+/** Owner or editor: add, edit, rate anyone, Dungeon. */
 export function canEdit(p: Profile | null) {
   return p?.role === "owner" || p?.role === "editor";
 }
+
+/** The People screen. */
+export const isOwner = (p: Profile | null) => p?.role === "owner";
+
+/** Parents: read-only (no rating, wheel veto or editing). Cook mode and timers still work. */
+export const isViewer = (p: Profile | null) => p?.role === "viewer";
+
+export const ROLE_NAMES: Record<Profile["role"], string> = {
+  owner: "Owner",
+  editor: "Editor",
+  kid: "Kid",
+  viewer: "Viewer",
+};

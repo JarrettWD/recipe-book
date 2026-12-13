@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
+import { canEdit, isViewer, useAuth } from "../../lib/auth";
 import { FAVOURITES_MIN_AVERAGE, pickableChapters } from "../../lib/chapters";
 import { minutes } from "../../lib/format";
 import type { Chapter, RecipeRow } from "../../lib/types";
@@ -83,6 +84,9 @@ export function Component() {
 function Spin() {
   useFredoka();
   const { status: ratingsStatus, members, ratingsFor } = useRatings();
+  // Viewers (grandparents) can spin, but "Not tonight!" is for the family who eats it.
+  const { profile } = useAuth();
+  const mayVeto = !isViewer(profile);
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [all, setAll] = useState<Choice[] | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -280,9 +284,9 @@ function Spin() {
       {all.length === 0 ? (
         <div className="py-12 text-center">
           <p className="text-lg">There are no recipes in the book to spin yet.</p>
-          <Link to="/import" className="tap mt-4 inline-flex items-center rounded-full bg-[#FF4FA3] px-6 text-lg font-bold text-white">
+          {canEdit(profile) && <Link to="/import" className="tap mt-4 inline-flex items-center rounded-full bg-[#FF4FA3] px-6 text-lg font-bold text-white">
             Import a recipe
-          </Link>
+          </Link>}
         </div>
       ) : (
         <>
@@ -403,7 +407,7 @@ function Spin() {
             >
               {spinning ? "Spinning…" : landed ? "SPIN AGAIN!" : "SPIN!"}
             </button>
-            {landed && !winner && (
+            {landed && !winner && mayVeto && (
               <NotTonight canVeto={canVeto} vetoUsed={vetoUsed} onVeto={veto} className="h-16 px-7 text-xl" />
             )}
             <button
@@ -447,6 +451,7 @@ function Spin() {
         <WinnerCard
           winner={winner}
           canVeto={canVeto}
+          mayVeto={mayVeto}
           vetoUsed={vetoUsed}
           celebrate={!reduceMotion}
           fanfare={cardFanfare}
@@ -718,6 +723,8 @@ const CONFETTI = Array.from({ length: 48 }, (_, i) => ({
 function WinnerCard(props: {
   winner: Choice;
   canVeto: boolean;
+  /** False for viewers: no "Not tonight!" button */
+  mayVeto: boolean;
   vetoUsed: boolean;
   celebrate: boolean;
   onVeto: () => void;
@@ -726,7 +733,7 @@ function WinnerCard(props: {
   fanfare: FanfareId;
   fanfareStart: number;
 }) {
-  const { winner, canVeto, vetoUsed, celebrate, fanfare, fanfareStart, onVeto, onSpinAgain, onClose } = props;
+  const { winner, canVeto, mayVeto, vetoUsed, celebrate, fanfare, fanfareStart, onVeto, onSpinAgain, onClose } = props;
   // The card opens with the fanfare's first note; the pose is timed from when the fanfare began.
   const mooseMode = useMooseShow(1, fanfare, celebrate, fanfareStart);
   const openRef = useRef<HTMLAnchorElement>(null);
@@ -789,8 +796,8 @@ function WinnerCard(props: {
               Spin again
             </button>
           </div>
-          <NotTonight canVeto={canVeto} vetoUsed={vetoUsed} onVeto={onVeto} className="h-14 text-lg" />
-          {canVeto && <p className="text-sm text-[#7A4E8C]">One “Not tonight!” per spin: it takes this off the wheel and spins again.</p>}
+          {mayVeto && <NotTonight canVeto={canVeto} vetoUsed={vetoUsed} onVeto={onVeto} className="h-14 text-lg" />}
+          {mayVeto && canVeto && <p className="text-sm text-[#7A4E8C]">One “Not tonight!” per spin: it takes this off the wheel and spins again.</p>}
         </div>
       </div>
     </div>,

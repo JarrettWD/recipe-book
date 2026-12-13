@@ -18,7 +18,7 @@ import { familyAverage, isKidApproved, useRatings } from "./RatingsProvider";
 const STAR_PATH = "M12 2.6l2.87 5.98 6.58.83-4.84 4.55 1.24 6.52L12 17.3l-5.85 3.18 1.24-6.52-4.84-4.55 6.58-.83z";
 
 export function FamilyRatings({ recipeId }: { recipeId: string }) {
-  const { members, canRate, ratingsFor, save } = useRatings();
+  const { members, canRateMember, ratingsFor, save } = useRatings();
   const [editing, setEditing] = useState<FamilyMember | null>(null);
   const headingId = useId();
   if (members.length === 0) return null;
@@ -47,6 +47,7 @@ export function FamilyRatings({ recipeId }: { recipeId: string }) {
       <ul className="divide-y divide-rule/70">
         {members.map((m) => {
           const r = ratings[m.id];
+          const canRate = canRateMember(m.id);
           return (
             <li
               key={m.id}

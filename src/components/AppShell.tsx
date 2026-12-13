@@ -1,8 +1,9 @@
 import { NavLink, Outlet, useLocation } from "react-router";
-import { useAuth } from "../lib/auth";
+import { canEdit, isOwner, useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
 import { SignIn } from "../features/auth/SignIn";
 import { NotLinked } from "../features/auth/NotLinked";
+import { ChangePassword } from "../features/auth/ChangePassword";
 import { WheelIcon } from "./WheelIcon";
 import { SearchButton } from "../features/search/Search";
 
@@ -16,6 +17,8 @@ export function AppShell() {
   }
   if (!session) return <SignIn />;
   if (!profile) return <NotLinked email={session.user.email ?? ""} />;
+  // Signed in with a temporary password: choose your own first.
+  if (profile.must_change_password) return <ChangePassword />;
   if (inCookMode) return <Outlet />;
 
   const tab = ({ isActive }: { isActive: boolean }) =>
@@ -50,7 +53,17 @@ export function AppShell() {
               <span className="ml-1.5 sm:hidden">Spin</span>
               <span className="ml-1.5 hidden whitespace-nowrap sm:inline">Spin for dinner</span>
             </NavLink>
-            <NavLink to="/import" className={tab}>Import</NavLink>
+            {canEdit(profile) && <NavLink to="/import" className={tab}>Import</NavLink>}
+            {isOwner(profile) && (
+              <NavLink to="/people" className={tab} aria-label="People" title="People: logins and roles">
+                {/* Phones and tablets: two heads, so the title still fits */}
+                <svg aria-hidden viewBox="0 0 24 24" className="size-6 lg:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="9" cy="8" r="3.2" />
+                  <path d="M3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5M15.5 5.2a3 3 0 0 1 0 5.6M17.5 14.8c1.8.6 3 2.2 3.4 4.7" />
+                </svg>
+                <span className="hidden lg:inline">People</span>
+              </NavLink>
+            )}
             <button
               type="button"
               className="tap grid place-items-center rounded-lg px-2 whitespace-nowrap text-ink-soft hover:bg-paper-deep sm:px-3"

@@ -10,8 +10,9 @@ interface RatingsState {
   /** "unavailable": the ratings tables aren't there (or couldn't be read); the book works without them. */
   status: "loading" | "ready" | "unavailable";
   members: FamilyMember[];
-  /** Only owners/editors may change ratings. */
-  canRate: boolean;
+  /** Owners/editors rate anyone; a kid only the family-list name linked to their login; viewers nobody.
+   *  (The database enforces the same rules.) */
+  canRateMember(memberId: string): boolean;
   ratingsFor(recipeId: string): Record<string, Rating>;
   save(recipeId: string, memberId: string, stars: number, comment: string | null): Promise<boolean>;
   remove(recipeId: string, memberId: string): Promise<boolean>;
@@ -39,7 +40,7 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
     let live = true;
     (async () => {
       const [m, r] = await Promise.all([
-        supabase.from("family_members").select("id, display_name, is_kid, sort_order").order("sort_order"),
+        supabase.from("family_members").select("id, display_name, is_kid, sort_order, profile_id").order("sort_order"),
         supabase.from("ratings").select("recipe_id, member_id, stars, comment"),
       ]);
       if (!live) return;
@@ -108,7 +109,12 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       members,
-      canRate: canEdit(profile) && status === "ready",
+      canRateMember: (memberId) => {
+        if (status !== "ready" || !profile) return false;
+        if (canEdit(profile)) return true;
+        if (profile.role === "kid") return members.some((m) => m.id === memberId && m.profile_id === profile.id);
+        return false;
+      },
       ratingsFor: (id) => byRecipe[id] ?? NONE,
       save,
       remove,

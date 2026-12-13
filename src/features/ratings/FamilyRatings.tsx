@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FamilyMember, Rating } from "../../lib/types";
 import { familyAverage, isKidApproved, useRatings } from "./RatingsProvider";
+import { WhoLikes } from "../tastes/TasteBits";
+import type { RecipeForTaste } from "../tastes/match";
 
 /*
  * The "Family ratings" card on every recipe page.
@@ -17,7 +19,7 @@ import { familyAverage, isKidApproved, useRatings } from "./RatingsProvider";
 
 const STAR_PATH = "M12 2.6l2.87 5.98 6.58.83-4.84 4.55 1.24 6.52L12 17.3l-5.85 3.18 1.24-6.52-4.84-4.55 6.58-.83z";
 
-export function FamilyRatings({ recipeId }: { recipeId: string }) {
+export function FamilyRatings({ recipeId, recipe }: { recipeId: string; /** For "Who'll like this?" */ recipe?: RecipeForTaste }) {
   const { members, canRateMember, ratingsFor, save } = useRatings();
   const [editing, setEditing] = useState<FamilyMember | null>(null);
   const headingId = useId();
@@ -83,6 +85,8 @@ export function FamilyRatings({ recipeId }: { recipeId: string }) {
           );
         })}
       </ul>
+
+      {recipe && <WhoLikes recipe={recipe} />}
 
       {editing && (
         <RatingDialog recipeId={recipeId} member={editing} rating={ratings[editing.id]} onClose={() => setEditing(null)} />

@@ -6,6 +6,7 @@ import { ChapterLabel } from "./PageBlocks";
 import { EditLink } from "./EditLink";
 import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
+import { AllergyWarning } from "../tastes/TasteBits";
 
 interface Props {
   recipe: BookRecipe;
@@ -47,6 +48,8 @@ export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients
           </div>
         ))}
       </dl>
+
+      <AllergyWarning recipe={recipe} className="mt-4" />
 
       <RecipePhoto recipe={recipe} variant="phone" />
 
@@ -101,7 +104,7 @@ export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients
       </section>
 
       <div className="mt-6 empty:hidden">
-        <FamilyRatings recipeId={recipe.id} />
+        <FamilyRatings recipeId={recipe.id} recipe={recipe} />
       </div>
 
       {showCookButton && (

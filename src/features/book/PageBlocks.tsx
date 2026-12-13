@@ -6,6 +6,7 @@ import { FamilyRatings } from "../ratings/FamilyRatings";
 import { EditLink } from "./EditLink";
 import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
+import { AllergyWarning } from "../tastes/TasteBits";
 
 /*
  * The pieces a tablet/laptop book page is made of. Spacing uses padding only (no margins),
@@ -75,7 +76,7 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
     case "ratings":
       return (
         <div className="pt-5 empty:hidden">
-          <FamilyRatings recipeId={recipe.id} />
+          <FamilyRatings recipeId={recipe.id} recipe={recipe} />
         </div>
       );
     case "cook":
@@ -164,6 +165,10 @@ function Header({ recipe }: { recipe: BookRecipe }) {
             </div>
           ))}
         </dl>
+      </div>
+
+      <div className="pt-3 empty:hidden">
+        <AllergyWarning recipe={recipe} />
       </div>
 
       <RecipePhoto recipe={recipe} variant="book" />

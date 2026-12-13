@@ -5,6 +5,7 @@ import { supabase } from "../../lib/supabase";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
 import { canEdit, isViewer, useAuth } from "../../lib/auth";
+import { someoneWontEat, tasteText } from "../tastes/match";
 import { FAVOURITES_MIN_AVERAGE, pickableChapters } from "../../lib/chapters";
 import { minutes } from "../../lib/format";
 import type { Chapter, RecipeRow } from "../../lib/types";
@@ -23,7 +24,7 @@ import { chooseFanfare, chosenFanfare, FANFARES, fanfareName, fanfareTiming, pla
  * - Reduced motion: no spin, wobble, dance or confetti; the winner shows at once.
  */
 
-type Choice = Pick<RecipeRow, "id" | "title" | "chapter_id" | "prep_min" | "cook_min" | "total_min" | "dungeon_at"> & {
+type Choice = Pick<RecipeRow, "id" | "title" | "chapter_id" | "prep_min" | "cook_min" | "total_min" | "dungeon_at" | "ingredients"> & {
   chapters: Pick<Chapter, "name" | "colour"> | null;
 };
 
@@ -83,7 +84,10 @@ export function Component() {
 
 function Spin() {
   useFredoka();
-  const { status: ratingsStatus, members, ratingsFor } = useRatings();
+  const { status: ratingsStatus, members, ratingsFor, tastes, canSeeTastes } = useRatings();
+  const tasteList = useMemo(() => Object.values(tastes), [tastes]);
+  const canSkip = canSeeTastes && tasteList.some((p) => p.wont_eat.length || p.allergies.length);
+  const [skipWontEat, setSkipWontEat] = useState(false);
   // Viewers (grandparents) can spin, but "Not tonight!" is for the family who eats it.
   const { profile } = useAuth();
   const mayVeto = !isViewer(profile);
@@ -123,7 +127,7 @@ function Spin() {
         supabase.from("chapters").select("*").order("sort_order"),
         supabase
           .from("recipes")
-          .select("id, title, chapter_id, prep_min, cook_min, total_min, dungeon_at, chapters(name, colour)")
+          .select("id, title, chapter_id, prep_min, cook_min, total_min, dungeon_at, ingredients, chapters(name, colour)")
           .is("parent_recipe_id", null)
           .is("dungeon_at", null), // never the Dungeon
       ]);
@@ -148,9 +152,10 @@ function Spin() {
         !out.has(r.id) &&
         (!chapterId || r.chapter_id === chapterId) &&
         (!favOnly || isFavourite(r)) &&
-        (!quick || (timeNeeded(r) ?? Infinity) <= QUICK_MINUTES),
+        (!quick || (timeNeeded(r) ?? Infinity) <= QUICK_MINUTES) &&
+        (!skipWontEat || !canSkip || !someoneWontEat(tasteText(r), tasteList)),
     );
-  }, [all, vetoed, chapterId, favOnly, quick, isFavourite]);
+  }, [all, vetoed, chapterId, favOnly, quick, isFavourite, skipWontEat, canSkip, tasteList]);
 
   // Up to 10 slices, in a random order; shuffleCount picks a fresh 10.
   const slices = useMemo(
@@ -267,7 +272,7 @@ function Spin() {
   if (error) return page(<p role="alert" className="p-6 text-[#E0218A]">Couldn't load the recipes: {error}</p>);
   if (!all || ratingsStatus === "loading") return page(<p className="p-6 text-lg">Getting the wheel ready…</p>);
 
-  const anyFilter = !!chapterId || favOnly || quick;
+  const anyFilter = !!chapterId || favOnly || quick || (skipWontEat && canSkip);
   const canVeto = !!landed && !spinning && !vetoUsed && slices.length > 1;
   const chip = (on: boolean, ring: string) =>
     `tap flex items-center gap-2 rounded-full border-2 px-3.5 text-[15px] font-semibold transition-colors sm:px-4 sm:text-base disabled:opacity-45 ${
@@ -337,6 +342,21 @@ function Spin() {
             >
               <span aria-hidden>⏱</span> Under {QUICK_MINUTES} minutes
             </button>
+            {canSkip && (
+              <button
+                type="button"
+                className={chip(skipWontEat, "border-[#9B5DE5]")}
+                aria-pressed={skipWontEat}
+                disabled={spinning}
+                title="Leaves out recipes with something on anyone's won't-eat or allergy list"
+                onClick={() => {
+                  setSkipWontEat((v) => !v);
+                  filtersChanged();
+                }}
+              >
+                <span aria-hidden>🙅</span> Skip meals someone won't eat
+              </button>
+            )}
           </div>
 
           {/* What's on the wheel */}
@@ -346,7 +366,7 @@ function Spin() {
                 <span>No recipes match{vetoed.length ? " (after “Not tonight!”)" : ""}.</span>
                 {anyFilter && (
                   <button type="button" className={link} onClick={() => {
-                    setChapterId(""); setFavOnly(false); setQuick(false); filtersChanged();
+                    setChapterId(""); setFavOnly(false); setQuick(false); setSkipWontEat(false); filtersChanged();
                   }}>
                     Clear filters
                   </button>

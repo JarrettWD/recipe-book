@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import type { FamilyMember, Rating } from "../../lib/types";
+import type { TasteProfile } from "../tastes/match";
 
 /** recipeId -> memberId -> rating */
 type RatingsByRecipe = Record<string, Record<string, Rating>>;
@@ -14,6 +15,10 @@ interface RatingsState {
    *  (The database enforces the same rules.) */
   canRateMember(memberId: string): boolean;
   ratingsFor(recipeId: string): Record<string, Rating>;
+  /** Taste profiles by family member id. Empty for viewers (they can't see them) or before the SQL ran. */
+  tastes: Record<string, TasteProfile>;
+  /** False for viewers: no "Who'll like this?" or allergy warnings */
+  canSeeTastes: boolean;
   save(recipeId: string, memberId: string, stars: number, comment: string | null): Promise<boolean>;
   remove(recipeId: string, memberId: string): Promise<boolean>;
 }
@@ -30,6 +35,7 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<RatingsState["status"]>("loading");
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [byRecipe, setByRecipe] = useState<RatingsByRecipe>({});
+  const [tastes, setTastes] = useState<Record<string, TasteProfile>>({});
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   // The latest ratings, for rolling back without depending on a stale render.
@@ -39,10 +45,14 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let live = true;
     (async () => {
-      const [m, r] = await Promise.all([
+      const [m, r, t] = await Promise.all([
         supabase.from("family_members").select("id, display_name, is_kid, sort_order, profile_id").order("sort_order"),
         supabase.from("ratings").select("recipe_id, member_id, stars, comment"),
+        supabase.from("taste_profiles").select("member_id, loves, dislikes, wont_eat, allergies, note"),
       ]);
+      // Taste profiles are extra: the book works without them.
+      if (t.error) console.warn("Taste profiles unavailable:", t.error.message);
+      if (live) setTastes(Object.fromEntries(((t.data ?? []) as TasteProfile[]).map((p) => [p.member_id, p])));
       if (!live) return;
       if (m.error || r.error) {
         console.warn("Family ratings unavailable:", (m.error ?? r.error)!.message);
@@ -116,10 +126,12 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
         return false;
       },
       ratingsFor: (id) => byRecipe[id] ?? NONE,
+      tastes,
+      canSeeTastes: !!profile && profile.role !== "viewer" && status === "ready",
       save,
       remove,
     }),
-    [status, members, profile, byRecipe, save, remove],
+    [status, members, profile, byRecipe, tastes, save, remove],
   );
 
   return (

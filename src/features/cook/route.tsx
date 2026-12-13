@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { RatingsProvider } from "../ratings/RatingsProvider";
+import { AllergyWarning } from "../tastes/TasteBits";
 import { AskMooseButton } from "../moose/AskMoose";
 import { CustomTimerButton, HeadsUpToggle, PushOffer, PushStatus, StepTimerButtons, TimerAlerts, TimerBar } from "./CookTimers";
 import { startPushSync } from "./push";
@@ -82,6 +84,13 @@ export function Component() {
         <TimerBar timers={timers} now={now} recipeId={id ?? ""} />
       </div>
       <PushOffer />
+      {recipe && (
+        <RatingsProvider>
+          <div className="mx-auto max-w-3xl px-4 pt-4 empty:hidden">
+            <AllergyWarning recipe={recipe} />
+          </div>
+        </RatingsProvider>
+      )}
       {recipe && <TimerAlerts timers={timers} now={now} steps={recipe.steps} recipeId={recipe.id} onNextStep={goToStep} />}
 
       {error && <p role="alert" className="p-6 text-xl text-accent">Couldn't open this recipe: {error}</p>}

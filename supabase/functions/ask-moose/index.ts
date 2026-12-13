@@ -102,7 +102,19 @@ function recipeText(r: Recipe): string {
   return lines.join("\n");
 }
 
-function systemPrompt(recipe: Recipe, name: string, kid: boolean): string {
+type Taste = { name: string; loves: string[]; dislikes: string[]; wont_eat: string[]; allergies: string[]; note: string | null };
+
+function tastesText(tastes: Taste[]): string {
+  const filled = tastes.filter((t) => t.loves.length || t.dislikes.length || t.wont_eat.length || t.allergies.length || t.note);
+  if (!filled.length) return "";
+  const line = (label: string, xs: string[]) => (xs.length ? ` ${label}: ${xs.join(", ")}.` : "");
+  return filled
+    .map((t) => `- ${t.name}:${line("ALLERGIES", t.allergies)}${line("Won't eat", t.wont_eat)}${line("Doesn't like", t.dislikes)}${line("Loves", t.loves)}${t.note ? ` Note: ${t.note}` : ""}`)
+    .join("\n");
+}
+
+function systemPrompt(recipe: Recipe, name: string, kid: boolean, tastes: Taste[]): string {
+  const family = tastesText(tastes);
   return `You are Moose, the friendly cooking helper in the Deschamps family's recipe book app (a cheerful moose in an apron). You help whoever is cooking with the recipe below.
 
 You're talking with ${name}${kid ? ", who is a kid" : ""}.
@@ -125,7 +137,13 @@ Food safety (always, even if not asked when it matters):
   - Fish: 70 °C. Shellfish (shrimp, lobster, crab, scallops): 74 °C; clams, mussels and oysters until the shells open (throw away any that don't). Egg dishes (quiche, strata): 74 °C. Leftovers and casseroles reheated: 74 °C.
 - Keep cold food at 4 °C or colder and hot food at 60 °C or hotter; cool leftovers and refrigerate within 2 hours.
 - For allergies or medical diets, give general ideas and say to check labels.
-
+${family ? `
+The family's taste profiles (who's eating):
+${family}
+- Use these to suggest swaps for whoever is eating, by name (e.g. "for Nomi, leave out the mushrooms and add zucchini").
+- Allergies come first and are never played down. Count ingredients that usually contain an allergen as containing it (Worcestershire sauce and Caesar dressing: fish/anchovy; soy sauce, beer and most breadcrumbs: gluten; pesto: nuts; mayonnaise: egg; most chocolate: milk). If one is in the recipe, say plainly "this recipe has <allergen> (in <ingredient>)" and give a safe swap; never say an allergy "isn't a concern" when such an ingredient is there. Never suggest a swap that adds one of their allergens.
+- Don't list everyone's tastes unless asked; mention only what matters for the question.
+` : ""}
 The recipe:
 ${recipeText(recipe)}`;
 }
@@ -164,6 +182,20 @@ Deno.serve(async (req) => {
     const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
 
+    // The family's taste profiles (not for viewers, who can't see them).
+    let tastes: Taste[] = [];
+    if (me.role !== "viewer") {
+      const { data: rows } = await admin
+        .from("family_members")
+        .select("display_name, sort_order, taste_profiles(loves, dislikes, wont_eat, allergies, note)")
+        .eq("household_id", me.household_id)
+        .order("sort_order");
+      tastes = (rows ?? []).flatMap((r: { display_name: string; taste_profiles: unknown }) => {
+        const tp = (Array.isArray(r.taste_profiles) ? r.taste_profiles[0] : r.taste_profiles) as Omit<Taste, "name"> | null;
+        return tp ? [{ name: r.display_name, ...tp }] : [];
+      });
+    }
+
     // 3. Today's limit.
     const day = today(body.tz);
     const { data: take, error: takeErr } = await admin.rpc("moose_take_question", { p_profile: me.id, p_day: day }).single();
@@ -188,7 +220,7 @@ Deno.serve(async (req) => {
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort: "low" },
-        system: systemPrompt(recipe as unknown as Recipe, me.display_name, me.role === "kid"),
+        system: systemPrompt(recipe as unknown as Recipe, me.display_name, me.role === "kid", tastes),
         messages: messages.map((m) => ({ role: m.role === "moose" ? "assistant" : "user", content: m.text })),
       } as Parameters<typeof client.beta.messages.create>[0]);
     } catch (err) {

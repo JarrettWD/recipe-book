@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Step } from "../../lib/types";
 import { durationLabel, findDurations, type Duration } from "./durations";
+import { closePushOffer, offerPushIfNew, openPushOffer, turnOnPush, usePush } from "./push";
 import {
   addMinute, buzz, chime, clock, headsUpOn, HEADS_UP_MS, leftMs, markWarned, pauseTimer, removeTimer,
   resumeTimer, setHeadsUp, startTimer, wakeAlarmAudio, type Timer,
@@ -48,6 +49,7 @@ export function StepTimerButtons({ step, recipeId, recipeTitle, timers, now }: {
             onClick={() => {
               wakeAlarmAudio();
               startTimer({ recipeId, recipeTitle, stepN: step.n, label: `${stepLabel(step)} (${d.label})`, ms: d.sec * 1000 });
+              offerPushIfNew();
             }}
           >
             ⏱ Start {d.label} timer
@@ -123,6 +125,7 @@ export function CustomTimerButton({ recipeId, recipeTitle }: { recipeId: string;
     wakeAlarmAudio();
     const label = durationLabel(Math.round(m * 60));
     startTimer({ recipeId, recipeTitle, stepN: null, label: name.trim() ? `${name.trim()} (${label})` : `Timer (${label})`, ms: Math.round(m * 60_000) });
+    offerPushIfNew();
     setOpen(false);
     setName("");
   }
@@ -149,6 +152,78 @@ export function CustomTimerButton({ recipeId, recipeTitle }: { recipeId: string;
         </form>
       )}
     </>
+  );
+}
+
+// ── Lock-screen alarms (notifications) ───────────────────────────────────────────────────────────
+
+/** The friendly explanation shown before the phone's own "Allow notifications?" question. */
+export function PushOffer() {
+  const { offerOpen } = usePush();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  if (!offerOpen && !note) return null;
+  if (note) {
+    return (
+      <div role="status" className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-2xl border-2 border-rule bg-paper p-4 text-lg shadow-xl">
+        <p className="flex-1">{note}</p>
+        <button type="button" className="btn-ghost min-h-12 px-4" onClick={() => setNote(null)}>OK</button>
+      </div>
+    );
+  }
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-3 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="push-offer-title">
+      <div className="w-full max-w-md rounded-2xl bg-paper p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl">
+        <p aria-hidden className="text-5xl">🔔</p>
+        <h2 id="push-offer-title" className="mt-2 font-display text-3xl font-semibold">Hear timers when the phone is locked?</h2>
+        <p className="mt-3 text-lg text-ink-soft">
+          If the screen turns off or you switch apps, Recipes can send a notification when a timer is done, and a 2-minute
+          warning for long ones. Your phone will ask you to allow it.
+        </p>
+        <div className="mt-5 flex flex-col gap-3">
+          <button
+            type="button"
+            autoFocus
+            disabled={busy}
+            className="btn-cook min-h-14 w-full text-xl"
+            onClick={async () => {
+              setBusy(true);
+              const problem = await turnOnPush();
+              setBusy(false);
+              if (problem) setNote(problem);
+            }}
+          >
+            {busy ? "Turning on…" : "Yes, turn on alerts"}
+          </button>
+          <button type="button" className="btn-ghost min-h-14 w-full text-lg" onClick={closePushOffer} disabled={busy}>
+            Not now
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** One line under Method saying whether timers can ring on a locked phone. */
+export function PushStatus() {
+  const { state } = usePush();
+  if (state === "unsupported") return null;
+  const text: Record<typeof state, string> = {
+    on: "🔔 Timers also alert you when the phone is locked or the app is closed.",
+    ask: "🔕 Timers only ring while the app is open.",
+    asked: "🔕 Timers only ring while the app is open.",
+    blocked: "🔕 Notifications are blocked for this app. Allow them in the phone's settings to hear timers when it's locked.",
+    "needs-install": "🔕 To hear timers when the phone is locked, add Recipes to your Home Screen (Share → Add to Home Screen) and cook from there.",
+  };
+  return (
+    <p className="mt-1 flex min-h-12 flex-wrap items-center gap-x-3 text-base text-ink-soft">
+      <span>{text[state]}</span>
+      {(state === "ask" || state === "asked") && (
+        <button type="button" className="btn-ghost min-h-12 px-4 text-base" onClick={openPushOffer}>
+          Turn on alerts
+        </button>
+      )}
+    </p>
   );
 }
 

@@ -6,3 +6,8 @@ project_id = "igamqvhcpcfuszqbrnne"
 # The function checks the user's session itself (auth.getUser + can_edit()),
 # which works with Supabase's newer publishable keys.
 verify_jwt = false
+
+[functions.timer-push]
+# Called only by the every-minute pg_cron job, which proves itself with the
+# x-timer-secret header (checked against Supabase Vault inside the function).
+verify_jwt = false

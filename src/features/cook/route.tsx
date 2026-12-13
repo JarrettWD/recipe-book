@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { CustomTimerButton, HeadsUpToggle, StepTimerButtons, TimerAlerts, TimerBar } from "./CookTimers";
+import { CustomTimerButton, HeadsUpToggle, PushOffer, PushStatus, StepTimerButtons, TimerAlerts, TimerBar } from "./CookTimers";
+import { startPushSync } from "./push";
 import { useNow, useTimers } from "./timers";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { ingredientLine, minutes } from "../../lib/format";
 import type { RecipeRow } from "../../lib/types";
@@ -39,6 +40,19 @@ export function Component() {
       .then(({ data, error }) => (error ? setError(error.message) : setRecipe(data as RecipeRow)));
   }, [id]);
 
+  useEffect(() => startPushSync(), []);
+
+  // Opened from a timer notification: /cook/<id>?step=7 jumps to that step.
+  const [params, setParams] = useSearchParams();
+  const wantStep = Number(params.get("step")) || null;
+  useEffect(() => {
+    if (!recipe || !wantStep) return;
+    // Not cancelled on cleanup: clearing ?step below re-runs this effect straight away.
+    window.setTimeout(() => goToStep(wantStep), 300);
+    setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipe, wantStep]);
+
   const toggle = (i: number) =>
     setChecked((prev) => {
       const next = new Set(prev);
@@ -65,6 +79,7 @@ export function Component() {
         </header>
         <TimerBar timers={timers} now={now} recipeId={id ?? ""} />
       </div>
+      <PushOffer />
       {recipe && <TimerAlerts timers={timers} now={now} steps={recipe.steps} recipeId={recipe.id} onNextStep={goToStep} />}
 
       {error && <p role="alert" className="p-6 text-xl text-accent">Couldn't open this recipe: {error}</p>}
@@ -115,6 +130,7 @@ export function Component() {
             <h2 className="border-b-2 border-cook pb-1 text-3xl font-semibold">Method</h2>
             <p className="mt-2 text-base text-ink-soft">Tap ⏱ on a step to start its timer. Several can run at once.</p>
             <HeadsUpToggle />
+            <PushStatus />
             <ol className="mt-4 space-y-8">
               {recipe.steps.map((s) => (
                 <li

@@ -1,0 +1,180 @@
+import { useSyncExternalStore } from "react";
+import { supabase } from "../../lib/supabase";
+import { getTimers, subscribe as onTimersChange, type Timer } from "./timers";
+
+/*
+ * Lock-screen alarms (Web Push). While a timer runs, this phone's push "address" and the timer's end time
+ * are kept in the active_timers table; a Supabase job checks every minute and sends the notification
+ * (supabase/functions/timer-push). Pausing, cancelling or finishing a timer deletes its row, which
+ * cancels the alarm. Notifications need the installed app on iPhone/iPad (iOS 16.4+).
+ */
+
+/** Public half of the app's VAPID key pair (the private half is a Supabase secret). */
+const VAPID_PUBLIC_KEY = "BNcnyu1CBYqa-P9K22f9wRJnd9koB7rPB0FdwSupX0PkPGXqL-79EyMfgefh0BUMl4Usihr1YZGnLgXRdPNBN7k";
+const ASKED_KEY = "cook-push-asked";
+const SYNCED_KEY = "cook-push-synced";
+
+export type PushState = "unsupported" | "needs-install" | "ask" | "asked" | "on" | "blocked";
+
+const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
+function computeState(): PushState {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    return isIos() && !standalone() ? "needs-install" : "unsupported";
+  }
+  if (Notification.permission === "granted") return "on";
+  if (Notification.permission === "denied") return "blocked";
+  return localStorage.getItem(ASKED_KEY) ? "asked" : "ask";
+}
+
+// A tiny store so every part of Cook mode sees the same state.
+let state: PushState = "unsupported";
+let offerOpen = false;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+const refresh = () => {
+  state = computeState();
+  emit();
+};
+try {
+  state = computeState();
+} catch {
+  /* very old browser */
+}
+
+export function usePush(): { state: PushState; offerOpen: boolean } {
+  const snap = useSyncExternalStore(
+    (l) => (listeners.add(l), () => listeners.delete(l)),
+    () => `${state}|${offerOpen}`,
+  );
+  const [s, o] = snap.split("|");
+  return { state: s as PushState, offerOpen: o === "true" };
+}
+
+/** After a timer starts: the first time, show the friendly explanation before the phone's own question. */
+export function offerPushIfNew() {
+  if (state === "ask" && !offerOpen) {
+    offerOpen = true;
+    emit();
+  }
+}
+export function openPushOffer() {
+  offerOpen = true;
+  emit();
+}
+export function closePushOffer() {
+  offerOpen = false;
+  try {
+    localStorage.setItem(ASKED_KEY, "1");
+  } catch {
+    /* not remembered */
+  }
+  refresh();
+}
+
+/** Must run straight from a tap ("Yes, turn on alerts"): asks the phone, then subscribes. */
+export async function turnOnPush(): Promise<string | null> {
+  try {
+    const answer = await Notification.requestPermission();
+    closePushOffer();
+    if (answer !== "granted") return answer === "denied" ? "Notifications are blocked. You can allow them in the phone's settings for this app." : null;
+    const sub = await subscription(true);
+    if (!sub) return "This phone couldn't set up notifications. The timers still ring while the app is open.";
+    await sync(true);
+    return null;
+  } catch (e) {
+    closePushOffer();
+    return `Couldn't turn on notifications: ${(e as Error).message}`;
+  }
+}
+
+async function subscription(create: boolean): Promise<PushSubscription | null> {
+  const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL);
+  if (!reg) return null; // no service worker (e.g. while developing): in-app alarms only
+  const existing = await reg.pushManager.getSubscription();
+  if (existing || !create) return existing;
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: VAPID_PUBLIC_KEY });
+}
+
+// ── Keeping active_timers in step ─────────────────────────────────────────────────────────────────
+
+/** What this phone last sent, per timer id: "endsAt|label|heads-up" */
+let synced: Record<string, string> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(SYNCED_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+})();
+const saveSynced = () => {
+  try {
+    localStorage.setItem(SYNCED_KEY, JSON.stringify(synced));
+  } catch {
+    /* fine */
+  }
+};
+
+const fingerprint = (t: Timer) => `${t.endsAt}|${t.label}|${t.warned ? 0 : 2}`;
+let running: Promise<void> = Promise.resolve();
+
+/** Pushes the differences to the database, one sync at a time. */
+function sync(force = false): Promise<void> {
+  running = running.then(() => doSync(force)).catch((e) => console.warn("Timer alarms: couldn't sync", e));
+  return running;
+}
+
+async function doSync(force: boolean) {
+  if (state !== "on" && !Object.keys(synced).length) return;
+  // Running timers (and finished ones still on screen, whose alarm may still be on its way) keep their row.
+  const keep = getTimers().filter((t) => t.pausedLeft == null);
+  const gone = Object.keys(synced).filter((id) => !keep.some((t) => t.id === id));
+  if (gone.length) {
+    const { error } = await supabase.from("active_timers").delete().in("id", gone);
+    if (!error) {
+      gone.forEach((id) => delete synced[id]);
+      saveSynced();
+    }
+  }
+  if (state !== "on") return;
+  const changed = keep.filter((t) => t.endsAt > Date.now() && (force || synced[t.id] !== fingerprint(t)));
+  if (!changed.length) return;
+  const sub = await subscription(false);
+  const { data: auth } = await supabase.auth.getSession();
+  const userId = auth.session?.user.id;
+  if (!sub || !userId) return;
+  const json = sub.toJSON();
+  const rows = changed.map((t) => ({
+    id: t.id,
+    recipe_id: t.recipeId,
+    step_n: t.stepN,
+    user_id: userId,
+    ends_at: new Date(t.endsAt).toISOString(),
+    early_warning_min: t.warned ? null : 2,
+    heads_up_sent_at: null,
+    fired_at: null,
+    status: "running",
+    label: t.label,
+    push_subscription: { endpoint: json.endpoint, keys: json.keys },
+  }));
+  const { error } = await supabase.from("active_timers").upsert(rows);
+  if (error) throw error;
+  changed.forEach((t) => (synced[t.id] = fingerprint(t)));
+  saveSynced();
+}
+
+let started = false;
+/** Called once by Cook mode: follows the timers from then on. */
+export function startPushSync() {
+  if (started) return;
+  started = true;
+  onTimersChange(() => void sync());
+  // Back in the app: permission may have been changed in the phone's settings.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      refresh();
+      void sync();
+    }
+  });
+  void sync(true);
+}

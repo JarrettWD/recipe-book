@@ -59,10 +59,11 @@ window.addEventListener("storage", (e) => {
   }
 });
 
-const subscribe = (l: () => void) => {
+export const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
+export const getTimers = () => timers;
 
 export function useTimers(): Timer[] {
   return useSyncExternalStore(subscribe, () => timers);

@@ -72,7 +72,7 @@ export default defineConfig({
       workbox: {
         navigateFallback: `${BASE}index.html`,
         // The share-target POST is caught by our own listener, before Workbox's routes.
-        importScripts: [`${BASE}share-target.js`],
+        importScripts: [`${BASE}share-target.js`, `${BASE}timer-push.js`],
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         navigateFallbackDenylist: [/\/share-target$/],
       },

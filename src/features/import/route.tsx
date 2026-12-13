@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import type { Chapter, Extraction } from "../../lib/types";
@@ -8,6 +8,12 @@ import { pickableChapters } from "../../lib/chapters";
 import { PhotoError } from "../../lib/photos";
 import { MAX_SCANS, readRecipeFromPhotos, uploadRecipePhotos, type Scan, type ScanProgress } from "../../lib/recipeScans";
 import { copyText } from "../../lib/copyText";
+import { PdfImport, FamilyTick } from "./PdfImport";
+import { isPdf, MAX_PDF_MB } from "../../lib/pdfImport";
+import { tidyExtraction, tidyIngredients } from "../../lib/units";
+import { takeShared } from "../../lib/shared";
+
+const FAMILY_KEY = "recipe-import-family";
 
 /** A photo picked for reading, with a local preview. */
 interface Picked {
@@ -41,6 +47,17 @@ export function Component() {
   const uploaded = useRef<{ scans: Scan[]; log: string[] } | null>(null);
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
+  const pdfInput = useRef<HTMLInputElement>(null);
+  const [pdf, setPdf] = useState<{ file: File; key: number } | null>(null);
+  const [pdfNote, setPdfNote] = useState<string | null>(null);
+  // The family tick is remembered on this device.
+  const [family, setFamilyState] = useState(() => {
+    try { return localStorage.getItem(FAMILY_KEY) === "1"; } catch { return false; }
+  });
+  const setFamily = (v: boolean) => {
+    setFamilyState(v);
+    try { localStorage.setItem(FAMILY_KEY, v ? "1" : "0"); } catch { /* private mode */ }
+  };
   const reviewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -57,16 +74,65 @@ export function Component() {
   pickedRef.current = picked;
   useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
 
+  // Something shared from another app (Android's Share menu): a PDF, photos or a link.
+  const location = useLocation();
+  const [sharedNote, setSharedNote] = useState<string | null>(null);
+  const tookShare = useRef(false);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const shared = params.get("shared");
+    if (!shared || tookShare.current) return;
+    tookShare.current = true;
+    navigate("/import", { replace: true });
+    if (shared === "failed") {
+      setSharedNote(`Couldn't receive what was shared: ${params.get("why") ?? "unknown reason"}`);
+      return;
+    }
+    takeShared()
+      .then((s) => {
+        if (!s) return setSharedNote("Nothing came through from the share. Try sharing it again.");
+        const pdfFile = s.files.find(isPdf);
+        const photos = s.files.filter((f) => !isPdf(f) && (f.type.startsWith("image/") || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)));
+        if (pdfFile) {
+          pickPdf([pdfFile]);
+          setSharedNote(`Shared PDF: ${pdfFile.name}${s.files.length > 1 ? " (only the first PDF is read)" : ""}`);
+        } else if (photos.length) {
+          addFiles(photos);
+          setSharedNote(`Shared ${photos.length === 1 ? "photo" : `${photos.length} photos`} — check ${photos.length === 1 ? "it" : "them"} below, then tap “Read recipe”.`);
+        } else if (s.link) {
+          setUrl(s.link);
+          setSharedNote("Shared link — tap “Read recipe” to read it.");
+        } else {
+          setSharedNote("That share had no PDF, photo or link in it.");
+        }
+      })
+      .catch((e) => setSharedNote(`Couldn't receive what was shared: ${(e as Error).message}`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
+
   if (!canEdit(profile)) {
     return <p className="p-6">Only the book's owner or editors can import recipes.</p>;
   }
 
   const photoBusy = job.kind === "working";
-  const busy = status !== "idle" || photoBusy;
+  const busy = status !== "idle" || photoBusy || !!pdf;
+
+  function pickPdf(list: FileList | File[] | null) {
+    const file = list?.[0];
+    if (!file) return;
+    if (!isPdf(file)) return setPdfNote("That isn't a PDF. Choose a file ending in .pdf.");
+    if (file.size > MAX_PDF_MB * 1024 * 1024) {
+      return setPdfNote(`That PDF is ${(file.size / 1024 / 1024).toFixed(0)} MB — the most it can read is ${MAX_PDF_MB} MB. Try saving fewer pages, or a smaller copy.`);
+    }
+    setPdfNote(null);
+    setError(null);
+    setExtraction(null);
+    setPdf({ file, key: Date.now() });
+  }
 
   function showReview(data: Extraction, from: Origin) {
     setOrigin(from);
-    setExtraction(data);
+    setExtraction(tidyExtraction(data));
     requestAnimationFrame(() => reviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
@@ -97,7 +163,7 @@ export function Component() {
   }
 
   // ── Photos ──
-  function addFiles(list: FileList | null) {
+  function addFiles(list: FileList | File[] | null) {
     const files = [...(list ?? [])].filter((f) => f.type.startsWith("image/") || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name));
     if (!files.length) return;
     const room = MAX_SCANS - picked.length;
@@ -156,7 +222,7 @@ export function Component() {
         prep_min: draft.prep_min,
         cook_min: draft.cook_min,
         total_min: draft.total_min,
-        ingredients: draft.ingredients.filter((i) => i.item.trim()),
+        ingredients: tidyIngredients(draft.ingredients.filter((i) => i.item.trim())),
         steps: draft.steps.filter((s) => s.text.trim()).map((s, i) => ({ ...s, n: i + 1 })),
         tags: draft.tags,
         notes: draft.notes.trim() || null,
@@ -206,9 +272,14 @@ export function Component() {
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       <h2 className="text-3xl font-semibold">Import a recipe</h2>
       <p className="mt-1 text-ink-soft">
-        From a web link, or from photos of a printed recipe, a cookbook page or a family recipe card. You'll check
-        everything before it goes in the book.
+        From a web link, from photos of a printed recipe, a cookbook page or a family recipe card, or from a PDF of
+        one recipe or a whole family book. You'll check everything before it goes in the book.
       </p>
+      {sharedNote && (
+        <p role="status" className="mt-3 rounded-lg border border-rule bg-paper-deep/60 p-3 font-semibold">
+          <span aria-hidden>📥 </span>{sharedNote}
+        </p>
+      )}
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2 lg:gap-6">
         {/* From a link */}
@@ -239,8 +310,8 @@ export function Component() {
 
         {/* From photos */}
         <section aria-labelledby="from-photo" className="rounded-xl border border-rule bg-paper-deep/40 p-4">
-          <h3 id="from-photo" className="text-xl font-semibold">From a photo</h3>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <h3 id="from-photo" className="text-xl font-semibold">From a photo or PDF</h3>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
             <button type="button" disabled={busy || picked.length >= MAX_SCANS} onClick={() => camera.current?.click()}
               className="tap flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-rule bg-paper px-2 text-center text-lg leading-tight font-semibold hover:bg-paper-deep disabled:opacity-50">
               <span aria-hidden className="text-2xl">📷</span> Take photo of a recipe
@@ -249,16 +320,28 @@ export function Component() {
               className="tap flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-rule bg-paper px-2 text-center text-lg leading-tight font-semibold hover:bg-paper-deep disabled:opacity-50">
               <span aria-hidden className="text-2xl">🖼</span> Choose photos
             </button>
+            <button type="button" disabled={busy || picked.length > 0} onClick={() => pdfInput.current?.click()}
+              className="tap col-span-2 flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-rule bg-paper px-2 text-center text-lg leading-tight font-semibold hover:bg-paper-deep disabled:opacity-50 sm:col-span-1 lg:col-span-2 xl:col-span-1">
+              <span aria-hidden className="text-2xl">📄</span> Choose PDF
+            </button>
           </div>
+          <input ref={pdfInput} type="file" accept="application/pdf,.pdf" hidden tabIndex={-1}
+            aria-label="Choose a PDF of recipes" onChange={(e) => { pickPdf(e.currentTarget.files); e.currentTarget.value = ""; }} />
           <input ref={camera} type="file" accept="image/*" capture="environment" hidden tabIndex={-1}
             aria-label="Take a photo of a recipe" onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
           <input ref={gallery} type="file" accept="image/*" multiple hidden tabIndex={-1}
             aria-label="Choose photos of a recipe" onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
           <p className="mt-2 text-sm text-ink-soft">
             Up to {MAX_SCANS} photos of one recipe — e.g. the front and back of a card, or two cookbook pages. Lay it flat
-            in good light and fill the picture.
+            in good light and fill the picture. Or a PDF of one recipe or a whole book, up to {MAX_PDF_MB} MB.
           </p>
+          {!pdf && (
+            <div className="mt-3">
+              <FamilyTick checked={family} onChange={setFamily} />
+            </div>
+          )}
           {pickNote && <p className="mt-2 text-sm font-semibold text-[#B42318]" role="status">{pickNote}</p>}
+          {pdfNote && <p className="mt-2 text-sm font-semibold text-[#B42318]" role="status">{pdfNote}</p>}
 
           {picked.length > 0 && (
             <>
@@ -287,6 +370,18 @@ export function Component() {
         <p role="alert" className="mt-4 rounded-lg bg-accent/10 p-3 text-accent">
           {error}
         </p>
+      )}
+
+      {pdf && profile && (
+        <PdfImport
+          key={pdf.key}
+          file={pdf.file}
+          family={family}
+          onFamilyChange={setFamily}
+          chapters={chapters}
+          profile={profile}
+          onClose={() => setPdf(null)}
+        />
       )}
 
       <div ref={reviewRef} className="scroll-mt-20">

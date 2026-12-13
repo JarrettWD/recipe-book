@@ -255,11 +255,11 @@ function uploadOnce(
     xhr.open("POST", `${SUPABASE_URL}/storage/v1/object/${bucket}/${encoded}`);
     xhr.setRequestHeader("authorization", `Bearer ${token}`);
     xhr.setRequestHeader("apikey", ANON_KEY);
-    xhr.setRequestHeader("content-type", "image/jpeg");
+    xhr.setRequestHeader("content-type", blob.type || "image/jpeg");
     // Each upload has its own name, so it can be cached for good.
     xhr.setRequestHeader("cache-control", "max-age=31536000");
     xhr.setRequestHeader("x-upsert", upsert ? "true" : "false");
-    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.timeout = uploadTimeout(blob);
     xhr.upload.onprogress = (e) => e.lengthComputable && onPercent(Math.round((e.loaded / e.total) * 100));
     xhr.onload = () =>
       xhr.status >= 200 && xhr.status < 300
@@ -271,10 +271,13 @@ function uploadOnce(
   });
 }
 
+/** 60 s, or longer for big files (e.g. a 20 MB PDF on a slow connection: about 30 KB a second). */
+const uploadTimeout = (blob: Blob) => Math.max(UPLOAD_TIMEOUT_MS, Math.round(blob.size / 30));
+
 type UploadFailure = { kind: "http"; status: number; body: string } | { kind: "timeout" } | { kind: "network" };
 const describe = (f: UploadFailure) =>
   f.kind === "timeout"
-    ? `no answer within ${UPLOAD_TIMEOUT_MS / 1000} seconds`
+    ? "no answer in time"
     : f.kind === "network"
       ? "the connection dropped or couldn't be made"
       : `the server said ${f.status}: ${f.body}`;
@@ -298,7 +301,7 @@ export async function uploadWithRetry(
   let first: UploadFailure | null = null;
   for (const attempt of [1, 2]) {
     onProgress({ stage: "uploading", percent: 0, attempt });
-    const target = attempt === 2 && newNameOnRetry ? path.replace(/\.jpg$/, "-2.jpg") : path;
+    const target = attempt === 2 && newNameOnRetry ? path.replace(/(\.\w+)$/, "-2$1") : path;
     try {
       // The retry may overwrite a half-finished first try (unless it gets a new name), so it may replace the file.
       const upsert = attempt === 2 && !newNameOnRetry;

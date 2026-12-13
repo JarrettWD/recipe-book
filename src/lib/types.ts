@@ -25,7 +25,7 @@ export interface Extraction {
   suggested_chapter: string | null;
   tags: string[];
   serving_suggestions: string[];
-  extraction_method?: "json-ld" | "page-text" | "photo";
+  extraction_method?: "json-ld" | "page-text" | "photo" | "pdf";
   /** Photos only: fields Claude wasn't sure it read correctly, e.g. { field: "ingredients.2.qty", note: "Could be 1/2 or 1/4" }
    *  (lists count from 0). */
   uncertain?: { field: string; note: string }[];

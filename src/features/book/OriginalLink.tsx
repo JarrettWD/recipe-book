@@ -4,35 +4,49 @@ import { PhotoViewer } from "../../components/PhotoViewer";
 import { sourcePhotoLinks } from "../../lib/recipeScans";
 
 /**
- * "See the original" on a recipe page, for recipes added from photos: opens the photo(s) of the
- * original card or page, in order. Everyone in the family can look; nothing shows for other recipes.
- * The icon and text ignore pointer events so a tap on a book page lands on the button itself.
+ * "See the original" on a recipe page, for recipes added from photos or a PDF. Photos open in the
+ * zoomable viewer, in order; a PDF opens in the phone's or browser's PDF viewer at the recipe's first
+ * page. Everyone in the family can look; nothing shows for other recipes. The icon and text ignore
+ * pointer events so a tap on a book page lands on the button itself.
  */
 export function OriginalLink({ recipe, className = "" }: { recipe: BookRecipe; className?: string }) {
   const [photos, setPhotos] = useState<string[] | null>(null);
   const [state, setState] = useState<"idle" | "opening" | "failed">("idle");
-  const paths = (recipe.recipe_sources ?? [])
+  const sources = recipe.recipe_sources ?? [];
+  const paths = sources
     .filter((s) => s.kind === "photo" && s.storage_path)
     .sort((a, b) => parseInt(a.page_range ?? "0") - parseInt(b.page_range ?? "0"))
     .map((s) => s.storage_path!);
-  if (!paths.length) return null;
+  const pdf = sources.find((s) => s.kind === "pdf" && s.storage_path);
+  if (!paths.length && !pdf) return null;
+  const firstPage = pdf ? parseInt(pdf.page_range ?? "1") || 1 : 1;
+  const pages = pdf?.page_range?.includes("-") ? `pp. ${pdf.page_range.replace("-", "–")}` : `p. ${firstPage}`;
 
   async function open() {
     setState("opening");
+    // Opened before waiting for the link, so phones don't block it as a pop-up.
+    const tab = pdf ? window.open("", "_blank") : null;
     try {
-      const links = await sourcePhotoLinks(paths);
+      const links = await sourcePhotoLinks(pdf ? [pdf.storage_path!] : paths);
       if (!links.length) throw new Error("no links");
-      setPhotos(links);
+      if (pdf) {
+        const url = `${links[0]}#page=${firstPage}`;
+        if (tab) tab.location.href = url;
+        else window.location.href = url;
+      } else {
+        setPhotos(links);
+      }
       setState("idle");
     } catch {
+      tab?.close();
       setState("failed");
     }
   }
 
+  const label = pdf ? `See the original of ${recipe.title} (PDF, ${pages})` : `See the original of ${recipe.title}${paths.length > 1 ? ` (${paths.length} photos)` : ""}`;
   return (
     <>
-      <button type="button" onClick={open} disabled={state === "opening"}
-        aria-label={`See the original of ${recipe.title}${paths.length > 1 ? ` (${paths.length} photos)` : ""}`}
+      <button type="button" onClick={open} disabled={state === "opening"} aria-label={label}
         className={`tap inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-paper px-3 text-base font-semibold tracking-normal text-ink normal-case hover:bg-paper-deep ${className}`}>
         <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none size-5" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
           <rect x="4" y="3" width="16" height="18" rx="2" />

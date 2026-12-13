@@ -1,6 +1,7 @@
 // extract-recipe — Supabase Edge Function (Deno)
 //
-// POST { url } or POST { photos: [storage paths] } with the signed-in user's session.
+// POST { url }, { photos: [storage paths] }, or { pdf: path, mode: "find" | "read", ... } with the
+// signed-in user's session. PDFs: see "PDFs" below.
 // 1. Checks the caller is an owner/editor of a household (so only family can spend API credit).
 // 2a. Link: fetches the page and looks for schema.org Recipe JSON-LD, then sends the JSON-LD (or, if
 //     there is none, the page text) to Claude, which returns structured JSON with the method
@@ -164,8 +165,123 @@ Rules:
   - on that ingredient: list the unsure parts in "unsure" ("qty", "unit", "item", "prep") and say briefly in "unsure_note" what is unclear and what it might be, e.g. "Smudged — could be 2 or 3". Otherwise "unsure" is [] and "unsure_note" null.
   - on that step: "unsure_note", e.g. "Word after 'until' is smudged — maybe 'golden'". Otherwise null.
   - for the title, servings, times or notes: an entry in "uncertain" with that field and a note.
+  - a unit written as a single letter T or t (capital T means tablespoon, small t means teaspoon): copy the letter exactly as written in "unit". If you can't tell whether it is a capital or a small letter, mark "unit" unsure with the note "Capital T (tbsp) or small t (tsp)?".
   Mark only real doubts about reading the page — not things you are confident about, and not whether the recipe itself is sensible. Mark each doubt once, on the ingredient or step it belongs to.
 - If the photos don't show a recipe, set is_recipe to false and leave the lists empty.`;
+
+// ───────────── PDFs (text or scanned; one recipe or a whole family book) ─────────────
+// Two steps: "find" lists the recipes (pages, credit, dish photo), then "read" reads one recipe at a
+// time. Every read in an import sends the same PDF block with the same system prompt and schema, so
+// after the first read the PDF comes from Claude's prompt cache (faster and about a tenth of the cost).
+const MAX_PDF_BYTES = 21 * 1024 * 1024; // the app allows 20 MB; base64 keeps the request under 32 MB
+/** <household uuid>/pdfs/<batch>/original.pdf (or original-2.pdf after an upload retry) */
+const PDF_PATH_RE = /^[0-9a-f-]{36}\/pdfs\/[A-Za-z0-9-]{8,64}\/original(-2)?\.pdf$/;
+
+const BOX = {
+  type: "object",
+  additionalProperties: false,
+  required: ["page", "left", "top", "right", "bottom"],
+  properties: {
+    page: { type: "integer" },
+    left: { type: "number" },
+    top: { type: "number" },
+    right: { type: "number" },
+    bottom: { type: "number" },
+  },
+} as const;
+
+const FIND_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["recipes"],
+  properties: {
+    recipes: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["title", "first_page", "last_page", "credit", "dish_photo"],
+        properties: {
+          title: { type: "string" },
+          first_page: { type: "integer" },
+          last_page: { type: "integer" },
+          credit: nullableString,
+          dish_photo: { anyOf: [{ type: "null" }, BOX] },
+        },
+      },
+    },
+  },
+} as const;
+
+const FIND_PROMPT = `You look through a PDF — a family recipe collection, a scanned or printed cookbook, a magazine page, or a single recipe — and list the recipes in it, for a family cookbook app that will then read them one at a time.
+
+Rules:
+- List every complete recipe (a dish with ingredients and/or a method), in the order they appear. Skip contents and index pages, introductions, and anything that isn't a recipe. A recipe that runs over several pages is one entry.
+- Page numbers are positions in the PDF file: 1 is the first page of the file, whatever number is printed on the page.
+- title: the recipe's own title as written (or a short plain name if it has none).
+- first_page / last_page: the pages the recipe is on (the same page for a one-page recipe).
+- credit: if the recipe itself is credited to a person — "Grandma's apple pie", "From Auntie May", "Mrs. Patel's dal", "Uncle Joe's recipe" — give just who, as written ("Grandma", "Auntie May", "Mrs. Patel", "Uncle Joe"). null if the recipe isn't credited to anyone. The author of a whole published book is not a credit.
+- dish_photo: if there is a photograph of the finished dish for this recipe, its page and where it is on that page as fractions of the page's width and height measured from the top-left corner (0 to 1): left, top, right, bottom. Only real photos of the food itself — not drawings, clip art, logos, borders or photos of people. null if there is none. Never use the same photo for two recipes.
+- If there are no recipes, return an empty list.`;
+
+const PDF_FAMILY_PROMPT = PHOTO_PROMPT
+  .replace(
+    /^You read photos of recipes[^\n]*\n\nThe photos are pages of ONE recipe[^\n]*\n/,
+    `You read one recipe from a PDF of the family's own recipes (typed, printed or scanned, sometimes handwritten) and turn it into a clean, structured entry for a family cookbook. These are the family's own recipes, so stay faithful to what is written.
+
+The PDF may hold many recipes. Read only the one asked for, on the pages given (page 1 is the first page of the file), and ignore everything else.
+`,
+  )
+  .replace("- notes: anything else written on the page that isn't an ingredient or a step — who the recipe is from,", "- notes: anything else written with the recipe that isn't an ingredient or a step —")
+  .replace("- If the photos don't show a recipe,", "- Leave out who the recipe is credited to (\"From Grandma\"); the app keeps that separately.\n- If those pages don't hold that recipe,");
+
+const PDF_REWRITE_PROMPT = `You read one recipe from a PDF (a cookbook, magazine page or printout — typed, printed or scanned) and turn it into a clean, structured entry for a family cookbook.
+
+The PDF may hold many recipes. Read only the one asked for, on the pages given (page 1 is the first page of the file), and ignore everything else.
+
+Rules:
+- Ingredients: copy every quantity exactly as the source gives it — never convert, round or guess. Put the amount in "qty" as written (e.g. "1 1/2", "2-3", "200"), the unit in "unit" (null if none, e.g. for "2 eggs"), the food in "item", and any preparation in "prep" (null if none). Keep the source's order. Leave out section headings.
+- Keep each ingredient line short, like a printed cookbook: amount + item + at most a few prep words. When the source gives the same amount in metric and imperial, keep only the metric one.
+- notes: tips, substitutions and alternatives from the recipe, one short sentence per idea, each on its own line. null if there's nothing. Leave out who the recipe is credited to ("From Grandma"); the app keeps that separately.
+- Method: rewrite every step in your own words. Keep the same order, meaning, temperatures, times and quantities, but do not copy the source's sentences. Write plainly and warmly, like a family member explaining it, one action or closely related group of actions per step. Number steps from 1.
+- timer_sec: when a step involves waiting a specific time (simmer, bake, rest, chill, marinate), that time in seconds; for a range use the shorter end. Otherwise null.
+- servings and minutes: whole numbers only when the recipe says them; otherwise null.
+- suggested_chapter: the single best fit from the chapter list provided, spelled exactly as listed, or null if none fits.
+- tags: 3 to 6 short lowercase tags (cuisine, main ingredient, occasion, diet).
+- serving_suggestions: 2 to 4 short ideas for what to serve alongside.
+- Leave out footnote references such as "(Note 1)".
+- Marking doubts (mostly for scanned or faded pages): wherever you are not sure you read a word or number correctly, give your best reading and mark it — on that ingredient: the unsure parts in "unsure" and a short "unsure_note" (otherwise [] and null); on that step: "unsure_note" (otherwise null); for the title, servings, times or notes: an entry in "uncertain". Mark only real doubts about reading the page. Clearly printed text needs no marks. A unit written as a single letter T or t: copy the letter exactly (capital T is tablespoon, small t is teaspoon); if you can't tell capital from small, mark "unit" unsure with the note "Capital T (tbsp) or small t (tsp)?".
+- If those pages don't hold that recipe, set is_recipe to false and leave the lists empty.`;
+
+function checkPdfPath(raw: unknown): string {
+  if (typeof raw !== "string" || !PDF_PATH_RE.test(raw)) throw new HttpError(400, "The PDF had an unexpected name.");
+  return raw;
+}
+
+/** Takes the doubts off the ingredients and steps and gathers them into one list ("ingredients.2.qty", from 0). */
+function collectDoubts(out: Record<string, unknown>): { field: string; note: string }[] {
+  type Unsure = { unsure?: string[]; unsure_note?: string | null };
+  const uncertain: { field: string; note: string }[] = [];
+  const seen = new Set<string>();
+  const flag = (field: string | null, note: unknown) => {
+    if (!field || seen.has(field)) return;
+    seen.add(field);
+    uncertain.push({ field, note: String(note ?? "").trim() });
+  };
+  for (const u of (out.uncertain as { field: string; note: string }[]) ?? []) flag(uncertainKey(u.field), u.note);
+  out.ingredients = ((out.ingredients as Unsure[]) ?? []).map((ing, i) => {
+    const { unsure = [], unsure_note, ...rest } = ing;
+    for (const part of unsure) flag(uncertainKey(`ingredients[${i + 1}].${part}`), unsure_note);
+    return rest;
+  });
+  out.steps = ((out.steps as Unsure[]) ?? []).map((s, i) => {
+    const { unsure_note, ...rest } = s;
+    if (unsure_note?.trim()) flag(`steps.${i}.text`, unsure_note);
+    delete (rest as Unsure).unsure;
+    return rest;
+  });
+  return uncertain;
+}
 
 /** "ingredients[3].qty" → "ingredients.2.qty" (0-based, as the review form counts); null if not a known field. */
 function uncertainKey(field: string): string | null {
@@ -402,36 +518,70 @@ Deno.serve(async (req) => {
       const intro = paths.length === 1
         ? "Here is a photo of a recipe."
         : `Here are ${paths.length} photos of one recipe, in order.`;
-      const out = await askClaude(client, PHOTO_PROMPT, PHOTO_SCHEMA, "high", [
+      const { out } = await askClaude(client, PHOTO_PROMPT, PHOTO_SCHEMA, "high", [
         ...images,
         { type: "text", text: `${chapterLine}\n${intro} Read it and return the recipe.` },
       ], "photo");
-      // Gather the doubts into one list ("ingredients.2.qty", counted from 0, as the review form uses),
-      // taking them off the ingredients and steps before tidying.
-      type Unsure = { unsure?: string[]; unsure_note?: string | null };
-      const uncertain: { field: string; note: string }[] = [];
-      const seen = new Set<string>();
-      const flag = (field: string | null, note: unknown) => {
-        if (!field || seen.has(field)) return;
-        seen.add(field);
-        uncertain.push({ field, note: String(note ?? "").trim() });
-      };
-      for (const u of (out.uncertain as { field: string; note: string }[]) ?? []) flag(uncertainKey(u.field), u.note);
-      out.ingredients = ((out.ingredients as Unsure[]) ?? []).map((ing, i) => {
-        const { unsure = [], unsure_note, ...rest } = ing;
-        for (const part of unsure) flag(uncertainKey(`ingredients[${i + 1}].${part}`), unsure_note);
-        return rest;
-      });
-      out.steps = ((out.steps as Unsure[]) ?? []).map((s, i) => {
-        const { unsure_note, ...rest } = s;
-        if (unsure_note?.trim()) flag(`steps.${i}.text`, unsure_note);
-        delete (rest as Unsure).unsure;
-        return rest;
-      });
+      const uncertain = collectDoubts(out);
       tidy(out, chapterNames);
       out.uncertain = uncertain;
       out.extraction_method = "photo";
       return json(out);
+    }
+
+    // ── PDF ──
+    if (body.pdf !== undefined) {
+      const path = checkPdfPath(body.pdf);
+      // Downloaded as the caller: storage rules only let them read their own household's files.
+      const { data: file, error: dlErr } = await db.storage.from("recipe-sources").download(path);
+      if (dlErr || !file) throw new HttpError(404, `Couldn't open the PDF from storage: ${dlErr?.message ?? "not found"}`);
+      if (file.size > MAX_PDF_BYTES) throw new HttpError(413, "That PDF is too large to read (over 20 MB).");
+      const pdfBlock = {
+        type: "document",
+        source: { type: "base64", media_type: "application/pdf", data: toBase64(new Uint8Array(await file.arrayBuffer())) },
+        cache_control: { type: "ephemeral" },
+      };
+
+      if (body.mode === "find") {
+        const { out, usage } = await askClaude(client, FIND_PROMPT, FIND_SCHEMA, "medium", [
+          pdfBlock,
+          { type: "text", text: "List the recipes in this PDF." },
+        ], "pdf", false);
+        type Found = { title: string; first_page: number; last_page: number; credit: string | null; dish_photo: unknown };
+        const recipes = ((out.recipes as Found[]) ?? [])
+          .filter((r) => r.title?.trim() && r.first_page >= 1)
+          .map((r) => ({
+            ...r,
+            title: r.title.trim(),
+            last_page: Math.max(r.first_page, r.last_page || r.first_page),
+            credit: r.credit?.trim() || null,
+          }));
+        if (!recipes.length) {
+          throw new HttpError(422, "Couldn't find a recipe in that PDF. If it's a scan, check the pages are the right way up and readable.");
+        }
+        return json({ recipes, usage });
+      }
+
+      if (body.mode === "read") {
+        const title = typeof body.title === "string" ? body.title.trim().slice(0, 200) : "";
+        const first = Number(body.first_page);
+        const last = Number(body.last_page);
+        if (!title || !Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last < first) {
+          throw new HttpError(400, "Which recipe to read wasn't clear.");
+        }
+        const pages = first === last ? `page ${first}` : `pages ${first}–${last}`;
+        const { out, usage } = await askClaude(client, body.family ? PDF_FAMILY_PROMPT : PDF_REWRITE_PROMPT, PHOTO_SCHEMA, "high", [
+          pdfBlock,
+          { type: "text", text: `${chapterLine}\nRead the recipe “${title}” on ${pages} of this PDF and return it.` },
+        ], "pdf");
+        const uncertain = collectDoubts(out);
+        tidy(out, chapterNames);
+        out.uncertain = uncertain;
+        out.extraction_method = "pdf";
+        out.usage = usage;
+        return json(out);
+      }
+      throw new HttpError(400, "Unknown PDF step.");
     }
 
     // ── Link ── 2. Fetch the page.
@@ -477,7 +627,7 @@ Deno.serve(async (req) => {
       (method === "json-ld"
         ? `Below is the recipe's schema.org data from the page.\n\n<recipe_data>\n${source}\n</recipe_data>`
         : `Below is the text of the web page. Find the recipe in it and ignore ads, comments and navigation.\n\n<page_text>\n${source}\n</page_text>`);
-    const out = await askClaude(client, SYSTEM_PROMPT, RECIPE_SCHEMA, "medium", userMessage, "page");
+    const { out } = await askClaude(client, SYSTEM_PROMPT, RECIPE_SCHEMA, "medium", userMessage, "page");
 
     // 5. Trust the page's own structured data for title, servings and times when present.
     if (ld) {
@@ -506,8 +656,9 @@ async function askClaude(
   schema: unknown,
   effort: "medium" | "high",
   content: unknown,
-  what: "page" | "photo",
-): Promise<Record<string, unknown>> {
+  what: "page" | "photo" | "pdf",
+  isRecipe = true,
+): Promise<{ out: Record<string, unknown>; usage: Record<string, number> }> {
   let response;
   try {
     response = await client.beta.messages.create({
@@ -532,7 +683,7 @@ async function askClaude(
     throw err;
   }
 
-  const thing = what === "photo" ? "photo" : "page";
+  const thing = what === "photo" ? "photo" : what === "pdf" ? "PDF" : "page";
   if (response.stop_reason === "refusal") throw new HttpError(422, `Claude declined to read that ${thing}.`);
   if (response.stop_reason === "max_tokens") throw new HttpError(422, "That recipe was too long to read in one go.");
 
@@ -546,13 +697,23 @@ async function askClaude(
   } catch {
     throw new HttpError(502, "Claude's answer wasn't valid JSON. Please try again.");
   }
+  const u = response.usage ?? {};
+  const usage = {
+    input: u.input_tokens ?? 0,
+    cache_read: u.cache_read_input_tokens ?? 0,
+    cache_write: u.cache_creation_input_tokens ?? 0,
+    output: u.output_tokens ?? 0,
+  };
+  if (!isRecipe) return { out, usage };
   if (!out.is_recipe) {
     throw new HttpError(422, what === "photo"
       ? "Couldn't find a recipe in those photos. Make sure the whole recipe is in the picture, in good light."
-      : "Couldn't find a recipe on that page.");
+      : what === "pdf"
+        ? "Couldn't read that recipe on those pages of the PDF."
+        : "Couldn't find a recipe on that page.");
   }
   delete out.is_recipe;
-  return out;
+  return { out, usage };
 }
 
 /** Cleans what Claude returned: footnote references, step numbers, an unknown chapter. */

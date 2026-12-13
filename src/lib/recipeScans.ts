@@ -36,8 +36,8 @@ export interface Scan {
   url: string;
 }
 
-const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-const browserLines = () => [`browser: ${navigator.userAgent}`, `time: ${new Date().toISOString()}`];
+export const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+export const browserLines =() => [`browser: ${navigator.userAgent}`, `time: ${new Date().toISOString()}`];
 
 /** Shrinks and uploads the photos, in order. Returns where each one is stored and a log for "Copy details". */
 export async function uploadRecipePhotos(
@@ -92,13 +92,24 @@ export async function uploadRecipePhotos(
 
 /** Asks the Edge Function to read the uploaded photos. Throws a PhotoError with the real reason. */
 export async function readRecipeFromPhotos(scans: Scan[], log: string[]): Promise<{ extraction: Extraction; ms: number }> {
+  const { data, ms } = await callReader<Extraction>(
+    { photos: scans.map((s) => s.path) },
+    READ_TIMEOUT_MS,
+    "reading the recipe",
+    [...log, ...scans.map((s, i) => `stored ${i + 1}: ${s.path}`)],
+  );
+  return { extraction: data, ms };
+}
+
+/**
+ * Calls the extract-recipe Edge Function. On failure throws a PhotoError with the function's own
+ * message and the details for "Copy details" (step, HTTP status, how long it waited, `lines`).
+ */
+export async function callReader<T>(body: object, timeoutMs: number, step: string, lines: string[] = []): Promise<{ data: T; ms: number }> {
   const t0 = performance.now();
-  const { data, error } = await supabase.functions.invoke<Extraction>("extract-recipe", {
-    body: { photos: scans.map((s) => s.path) },
-    timeout: READ_TIMEOUT_MS,
-  });
+  const { data, error } = await supabase.functions.invoke<T>("extract-recipe", { body, timeout: timeoutMs });
   const ms = performance.now() - t0;
-  if (!error && data) return { extraction: data, ms };
+  if (!error && data) return { data, ms };
 
   // The function answers { error: "friendly message" } with a non-200 status.
   let message = error?.message ?? "No answer came back.";
@@ -112,18 +123,17 @@ export async function readRecipeFromPhotos(scans: Scan[], log: string[]): Promis
       /* not JSON: keep the default */
     }
   } else if (/abort|timed? ?out/i.test(message)) {
-    message = `Reading the recipe took longer than ${READ_TIMEOUT_MS / 60_000} minutes. Try again, or try one photo at a time.`;
+    message = `That took longer than ${Math.round(timeoutMs / 60_000)} minutes, so it was stopped. Try again.`;
   } else if (/fetch|network|load failed/i.test(message)) {
     message = "Couldn't reach the recipe reader — check the connection and try again.";
   }
   throw new PhotoError(
     message,
     [
-      "step: reading the recipe",
+      `step: ${step}`,
       [status, error?.name, error?.message].filter(Boolean).join(" · "),
       `waited ${secs(ms)}`,
-      ...log,
-      ...scans.map((s, i) => `stored ${i + 1}: ${s.path}`),
+      ...lines,
       ...browserLines(),
     ].join("\n"),
   );

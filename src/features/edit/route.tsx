@@ -11,6 +11,7 @@ import type { Chapter, Ingredient, RecipeRow, Step } from "../../lib/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RatingsProvider } from "../ratings/RatingsProvider";
 import { FamilyRatings } from "../ratings/FamilyRatings";
+import { tidyIngredients } from "../../lib/units";
 
 /*
  * Edit screen for one recipe: details, chapter, ingredients and method (add / remove / reorder),
@@ -106,10 +107,10 @@ function toRow(d: Draft) {
     prep_min: d.prep_min,
     cook_min: d.cook_min,
     total_min: d.total_min,
-    ingredients: d.ingredients
+    ingredients: tidyIngredients(d.ingredients
       .map(unkey)
       .filter((i) => i.item.trim())
-      .map((i) => ({ ...i, item: i.item.trim(), qty: i.qty?.trim() || null, unit: i.unit?.trim() || null, prep: i.prep?.trim() || null })),
+      .map((i) => ({ ...i, item: i.item.trim(), qty: i.qty?.trim() || null, unit: i.unit?.trim() || null, prep: i.prep?.trim() || null }))),
     steps: d.steps
       .map(unkey)
       .filter((s) => s.text.trim())

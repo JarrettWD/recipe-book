@@ -55,10 +55,26 @@ export default defineConfig({
           { src: `${BASE}icon-512.png`, sizes: "512x512", type: "image/png", purpose: "any" },
           { src: `${BASE}icon-maskable-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
+        // Puts the installed app in Android's Share menu: PDFs, photos and links go to the Import
+        // screen. The service worker catches the POST (public/share-target.js).
+        share_target: {
+          action: `${BASE}share-target`,
+          method: "POST",
+          enctype: "multipart/form-data",
+          params: {
+            title: "title",
+            text: "text",
+            url: "url",
+            files: [{ name: "files", accept: ["application/pdf", ".pdf", "image/*", "image/jpeg", "image/png", "image/heic", "image/webp"] }],
+          },
+        },
       },
       workbox: {
         navigateFallback: `${BASE}index.html`,
+        // The share-target POST is caught by our own listener, before Workbox's routes.
+        importScripts: [`${BASE}share-target.js`],
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        navigateFallbackDenylist: [/\/share-target$/],
       },
     }),
     githubPagesSpaFallback(),

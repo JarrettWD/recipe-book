@@ -27,6 +27,12 @@ interface Props {
   sourceUrl?: string;
   /** From photos: links to the (shrunk) photos, in order */
   photos?: string[];
+  /** From a PDF: a local link to it, the pages the recipe is on, and whether the method was kept as written */
+  pdf?: { url: string; name: string; first_page: number; pages: string; family: boolean; dishPhoto?: string };
+  /** e.g. "Recipe 2 of 3 to check" above the form */
+  heading?: string;
+  saveLabel?: string;
+  cancelLabel?: string;
   chapters: Chapter[];
   saving: boolean;
   onSave: (d: Draft) => void;
@@ -35,7 +41,7 @@ interface Props {
 
 const toNum = (v: string): number | null => (v.trim() === "" ? null : Math.max(0, Math.round(Number(v))) || null);
 
-export function ReviewForm({ extraction, sourceUrl, photos, chapters, saving, onSave, onCancel }: Props) {
+export function ReviewForm({ extraction, sourceUrl, photos, pdf, heading, saveLabel = "Save to book", cancelLabel = "Discard", chapters, saving, onSave, onCancel }: Props) {
   const suggested = chapters.find((c) => c.name === extraction.suggested_chapter);
   const [d, setD] = useState<Draft>({
     title: extraction.title ?? "",
@@ -60,7 +66,7 @@ export function ReviewForm({ extraction, sourceUrl, photos, chapters, saving, on
     const step: Flags[] = (extraction.steps ?? []).map(() => ({}));
     for (const u of extraction.uncertain ?? []) {
       const [list, i, part] = u.field.split(".");
-      const note = u.note || "Check this against the photo.";
+      const note = u.note || "Check this against the original.";
       if (!i) top[list] = note;
       else if (list === "ingredients" && ing[+i]) ing[+i][part] = note;
       else if (list === "steps" && step[+i]) step[+i][part] = note;
@@ -117,11 +123,14 @@ export function ReviewForm({ extraction, sourceUrl, photos, chapters, saving, on
     /* keep raw */
   }
   const fromPhotos = !!photos?.length;
+  /** Photos and PDFs can have things Claude wasn't sure it read right */
+  const checkable = fromPhotos || !!pdf;
+  const original = pdf ? "the PDF" : "the photo";
   /** Links a yellow field to its "check" note, for screen readers. */
   const unsure = (note: string | undefined, id: string) => (note ? { "aria-describedby": id } : {});
 
   return (
-    <form onSubmit={submit} className={`mt-8 grid gap-6 ${fromPhotos ? "lg:grid-cols-[1fr_26rem]" : "lg:grid-cols-[1fr_18rem]"}`}>
+    <form onSubmit={submit} className={`mt-8 grid gap-6 ${checkable ? "lg:grid-cols-[1fr_26rem]" : "lg:grid-cols-[1fr_18rem]"}`}>
       {/* The original: beside the form on wide screens, above it on phones */}
       <aside className="lg:order-2">
         <div className="rounded-xl border border-rule bg-paper-deep/60 p-4 lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto">
@@ -141,6 +150,25 @@ export function ReviewForm({ extraction, sourceUrl, photos, chapters, saving, on
               <p className="mt-2 text-sm text-ink-soft">
                 Tap a photo to zoom. The method keeps the original's own words, just tidied into steps.
               </p>
+            </>
+          ) : pdf ? (
+            <>
+              <a href={`${pdf.url}#page=${pdf.first_page}`} target="_blank" rel="noopener noreferrer"
+                className="tap flex items-center break-all font-semibold text-accent underline underline-offset-4">
+                Open the PDF at {pdf.pages} ↗
+              </a>
+              <p className="mt-1 text-sm break-all text-ink-soft">{pdf.name}</p>
+              <p className="mt-2 text-sm text-ink-soft">
+                {pdf.family
+                  ? "Your family's own recipe: the method keeps the original's words, just tidied into steps."
+                  : "The method has been rewritten in our own words. Check the quantities against the PDF."}
+              </p>
+              {pdf.dishPhoto && (
+                <div className="mt-3">
+                  <p className="label">“Our result” photo</p>
+                  <img src={pdf.dishPhoto} alt="The dish, from the PDF" className="w-full rounded-lg border border-rule object-cover" />
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -168,11 +196,12 @@ export function ReviewForm({ extraction, sourceUrl, photos, chapters, saving, on
       </aside>
 
       <div className="min-w-0 space-y-6 lg:order-1">
-        {fromPhotos && (
+        {heading && <h3 className="text-2xl font-semibold">{heading}</h3>}
+        {checkable && (
           <p role="status" className={`rounded-lg p-3 ${unsureCount ? "border border-[#C99A00] bg-[#FFF4B8]" : "bg-paper-deep/60"}`}>
             {unsureCount
-              ? <><strong>{unsureCount} {unsureCount === 1 ? "thing" : "things"} to check:</strong> Claude wasn't sure it read {unsureCount === 1 ? "it" : "them"} right, so {unsureCount === 1 ? "it's" : "they're"} in yellow. Compare with the photo and fix if needed — the yellow goes once you edit a field or tap “Looks right”.</>
-              : "Claude read everything clearly. Still give it a quick check against the photo."}
+              ? <><strong>{unsureCount} {unsureCount === 1 ? "thing" : "things"} to check:</strong> Claude wasn't sure it read {unsureCount === 1 ? "it" : "them"} right, so {unsureCount === 1 ? "it's" : "they're"} in yellow. Compare with {original} and fix if needed — the yellow goes once you edit a field or tap “Looks right”.</>
+              : `Claude read everything clearly. Still give it a quick check against ${original}.`}
           </p>
         )}
         <section className="space-y-4">
@@ -310,14 +339,14 @@ export function ReviewForm({ extraction, sourceUrl, photos, chapters, saving, on
         <div className="sticky bottom-0 -mx-4 flex gap-3 border-t border-rule bg-paper/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0">
           <button type="submit" aria-describedby={hasChapter ? undefined : "save-needs-chapter"}
             className={`btn-primary flex-1 text-lg sm:flex-none ${hasChapter ? "" : "opacity-60"}`} disabled={saving}>
-            {saving ? "Saving…" : "Save to book"}
+            {saving ? "Saving…" : saveLabel}
           </button>
           {!hasChapter ? (
             <span id="save-needs-chapter" className="hidden self-center text-sm text-ink-soft sm:inline">Pick a chapter first</span>
           ) : unsureCount > 0 && (
             <span className="hidden self-center rounded-md bg-[#FFF4B8] px-2 py-1 text-sm sm:inline">{unsureCount} yellow to check</span>
           )}
-          <button type="button" className="btn-ghost" onClick={onCancel} disabled={saving}>Discard</button>
+          <button type="button" className="btn-ghost" onClick={onCancel} disabled={saving}>{cancelLabel}</button>
         </div>
       </div>
       {viewing != null && photos && (

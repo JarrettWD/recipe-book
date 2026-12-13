@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import type { Chapter, RecipeRow } from "../../lib/types";
@@ -24,6 +24,14 @@ export function Component() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [back, setBack] = useState<Banished | null>(null);
+  // From search: /dungeon?show=<id> scrolls to that recipe and rings it.
+  const [params] = useSearchParams();
+  const showId = params.get("show");
+
+  useEffect(() => {
+    if (!showId || !list) return;
+    document.getElementById(`banished-${showId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [showId, list]);
 
   useEffect(() => {
     (async () => {
@@ -97,7 +105,8 @@ export function Component() {
       {!!list?.length && (
         <ul className="mt-6 space-y-3">
           {list.map((b) => (
-            <li key={b.id} className="rounded-2xl border border-rule bg-white/50 p-4 shadow-sm">
+            <li key={b.id} id={`banished-${b.id}`}
+              className={`scroll-mt-20 rounded-2xl border bg-white/50 p-4 shadow-sm ${b.id === showId ? "border-[#4A3F5C] ring-4 ring-[#4A3F5C]/25" : "border-rule"}`}>
               <div className="flex flex-wrap items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <h3 className="font-display text-xl font-semibold">{b.title}</h3>

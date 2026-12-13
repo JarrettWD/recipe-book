@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase";
 import { SignIn } from "../features/auth/SignIn";
 import { NotLinked } from "../features/auth/NotLinked";
 import { WheelIcon } from "./WheelIcon";
+import { SearchButton } from "../features/search/Search";
 
 export function AppShell() {
   const { loading, session, profile } = useAuth();
@@ -33,10 +34,16 @@ export function AppShell() {
       <header className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-1.5">
           <h1 className="mr-auto truncate font-display text-lg font-semibold text-accent sm:text-2xl">
-            <span className="sm:hidden">Recipes</span>
+            {/* Phones: a small cookbook mark, so the search button fits beside the menu */}
+            <span className="sr-only sm:hidden">Family Recipe Book</span>
+            <svg aria-hidden viewBox="0 0 24 24" className="size-7 sm:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15Z" />
+              <path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6M9 10.5h4" />
+            </svg>
             <span className="hidden sm:inline">Family Recipe Book</span>
           </h1>
           <nav className="flex items-center gap-0.5 sm:gap-1">
+            <SearchButton />
             <NavLink to="/book" className={tab}>Book</NavLink>
             <NavLink to="/spin" className={spinTab} aria-label="Spin for dinner">
               <WheelIcon className="size-5" />

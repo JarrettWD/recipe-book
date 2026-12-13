@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { useLayout, useShortScreen, useTwoColumnIngredients } from "../../lib/useMediaQuery";
 import type { BookRecipe, Chapter } from "../../lib/types";
@@ -116,6 +116,20 @@ function Book() {
     if (layout === "phone") pagerRef.current?.goTo(i);
     else bookRef.current?.goToRecipe(i);
   };
+
+  // A search result opened while the book is already showing: turn to that recipe. (When the book
+  // opens fresh, the address already says where to start.)
+  const location = useLocation();
+  const jump = (location.state as { jump?: number } | null)?.jump;
+  const goToRef = useRef(goTo);
+  goToRef.current = goTo;
+  useEffect(() => {
+    if (!jump || !recipes) return;
+    const i = recipes.findIndex((r) => r.id === recipeId && !r.favouriteCopy);
+    if (i >= 0 && i !== index) goToRef.current(i);
+    // Only when a new jump arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump]);
 
   if (error) return <p role="alert" className="p-6 text-accent">Couldn't load the book: {error}</p>;
   // Wait for the family too: the tablet/laptop pages are measured once, ratings card included.

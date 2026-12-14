@@ -29,6 +29,8 @@ export interface Extraction {
   /** Where the dish is from: a two-letter country code and how to say it ("Sichuan, China") */
   origin_country?: string | null;
   origin_label?: string | null;
+  /** ⚡ Quick, 🍲 Slow cooker, ❄️ Make-ahead (src/lib/weeknight.ts) */
+  weeknight_tags?: string[];
   /** Photos only: fields Claude wasn't sure it read correctly, e.g. { field: "ingredients.2.qty", note: "Could be 1/2 or 1/4" }
    *  (lists count from 0). */
   uncertain?: { field: string; note: string }[];
@@ -89,6 +91,8 @@ export interface RecipeRow {
   origin_label?: string | null;
   origin_fact?: string | null;
   origin_fact_source?: string | null;
+  /** ⚡ Quick, 🍲 Slow cooker, ❄️ Make-ahead (src/lib/weeknight.ts) */
+  weeknight_tags?: string[];
 }
 
 export interface BookRecipe extends RecipeRow {

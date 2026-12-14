@@ -13,6 +13,8 @@ import { RatingsProvider } from "../ratings/RatingsProvider";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 import { tidyIngredients } from "../../lib/units";
 import { OriginFields } from "../passport/OriginFields";
+import { WeeknightPicker } from "../../components/Weeknight";
+import { cleanWeeknightTags } from "../../lib/weeknight";
 import { askOrigin } from "../passport/api";
 import { countryByCode } from "../passport/countries";
 
@@ -83,6 +85,7 @@ interface Draft {
   tags: string;
   origin_country: string | null;
   origin_label: string;
+  weeknight_tags: string[];
 }
 
 const toNum = (v: string): number | null => (v.trim() === "" ? null : Math.max(0, Math.round(Number(v))) || null);
@@ -102,6 +105,7 @@ function draftFrom(r: RecipeRow, chapters: Chapter[]): Draft {
     tags: (r.tags ?? []).join(", "),
     origin_country: countryByCode(r.origin_country)?.code ?? null,
     origin_label: r.origin_label ?? "",
+    weeknight_tags: cleanWeeknightTags(r.weeknight_tags),
   };
 }
 
@@ -126,6 +130,7 @@ function toRow(d: Draft) {
     tags: d.tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
     origin_country: d.origin_country,
     origin_label: d.origin_country ? d.origin_label.trim() || countryByCode(d.origin_country)?.name || null : null,
+    weeknight_tags: cleanWeeknightTags(d.weeknight_tags),
   };
 }
 
@@ -290,6 +295,7 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
           <input id="tags" className="field" placeholder="chicken, quick, kids" value={d.tags}
             onChange={(e) => set("tags", e.target.value)} />
         </div>
+        <WeeknightPicker value={d.weeknight_tags} onChange={(v) => set("weeknight_tags", v)} times={d} />
         <OriginFields country={d.origin_country} label={d.origin_label}
           onChange={(country, label) => setD((prev) => ({ ...prev, origin_country: country, origin_label: label }))} />
       </Section>

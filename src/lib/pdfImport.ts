@@ -6,6 +6,7 @@ import type { Extraction, Ingredient, Step } from "./types";
 import { tidyExtraction, tidyIngredients } from "./units";
 import { askOrigin } from "../features/passport/api";
 import { countryByCode } from "../features/passport/countries";
+import { cleanWeeknightTags } from "./weeknight";
 
 /*
  * Adding recipes from a PDF: a single recipe, or a whole family book.
@@ -84,6 +85,7 @@ export interface DraftToSave {
   chapter_id: string;
   origin_country?: string | null;
   origin_label?: string;
+  weeknight_tags?: string[];
 }
 
 /** A draft straight from what Claude read (for "Save all that look right"). */
@@ -101,6 +103,7 @@ export function draftFrom(x: Extraction, chapterId: string): DraftToSave {
     chapter_id: chapterId,
     origin_country: x.origin_country ?? null,
     origin_label: x.origin_label ?? "",
+    weeknight_tags: cleanWeeknightTags(x.weeknight_tags),
   };
 }
 
@@ -130,6 +133,7 @@ export async function saveImported(
       tags: d.tags,
       notes: d.notes.trim() || null,
       ...originRow(d),
+      weeknight_tags: cleanWeeknightTags(d.weeknight_tags),
       created_by: profile.id,
     })
     .select("id")

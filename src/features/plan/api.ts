@@ -2,7 +2,16 @@ import { useEffect, useRef } from "react";
 import { supabase } from "../../lib/supabase";
 import type { Ingredient, Profile } from "../../lib/types";
 
-export type PlanRecipe = { id: string; title: string; servings: number | null; ingredients: Ingredient[] };
+export type PlanRecipe = {
+  id: string;
+  title: string;
+  servings: number | null;
+  ingredients: Ingredient[];
+  /** ⚡ Quick, 🍲 Slow cooker, ❄️ Make-ahead, and the times for the slow-cooker start time */
+  weeknight_tags?: string[];
+  cook_min?: number | null;
+  total_min?: number | null;
+};
 /** A dish for the plan. `country` makes it a country night ("🌍 Peru night"), from Spin the globe. */
 export type Dish = ({ recipe: PlanRecipe } | { title: string }) & { country?: string | null };
 

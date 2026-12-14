@@ -12,6 +12,7 @@ import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
 import { DividerHero, DividerList } from "./Divider";
+import { WeeknightBadges } from "../../components/Weeknight";
 
 /*
  * The pieces a tablet/laptop book page is made of. Spacing uses padding only (no margins),
@@ -166,6 +167,7 @@ function Header({ recipe }: { recipe: BookRecipe }) {
     <div>
       <ChapterLabel recipe={recipe} />
       <h2 className="pt-2 text-[2.25rem] leading-tight font-semibold text-balance">{recipe.title}</h2>
+      <WeeknightBadges tags={recipe.weeknight_tags} size="lg" className="pt-2" />
 
       {/* Variation area — placeholder until variations are built — and the Edit button */}
       <div className="flex flex-wrap items-center gap-2 pt-3 text-sm">

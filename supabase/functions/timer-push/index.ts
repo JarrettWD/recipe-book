@@ -5,12 +5,14 @@
  * which sends the x-timer-secret header; anyone else gets 401. Each call looks one minute ahead, waits
  * until each alarm or 2-minute heads-up is due, checks the timer is still running (not paused, cancelled
  * or finished in the app, which delete its row) and sends a Web Push to the phone that started it.
+ * It also sends the morning slow-cooker reminders (cooker.ts).
  *
  * Secrets (Edge Functions -> Secrets): VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and optionally VAPID_SUBJECT.
  * SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
  */
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { sendPush, type PushSubscriptionJSON, type Vapid } from "./webpush.ts";
+import { cookerReminders } from "./cooker.ts";
 
 const LOOK_AHEAD_MS = 62_000; // the next call comes in a minute; a little overlap is safe (rows are claimed)
 const HEADS_UP_MS = 2 * 60_000;
@@ -57,6 +59,8 @@ Deno.serve(async (req) => {
   }
 
   const start = Date.now();
+  // Slow-cooker reminders run alongside the timers (which may wait up to a minute).
+  const reminders = cookerReminders(db, vapid).catch((e) => [`reminders failed: ${(e as Error).message}`]);
   const horizon = new Date(start + LOOK_AHEAD_MS + HEADS_UP_MS).toISOString();
 
   // Tidy up: old finished rows, and any stuck half-way.
@@ -71,6 +75,7 @@ Deno.serve(async (req) => {
     .lte("ends_at", horizon);
   if (error) {
     console.error("Couldn't read timers:", error.message);
+    (await reminders).forEach((r) => console.log(r));
     return new Response(error.message, { status: 500 });
   }
 
@@ -135,6 +140,7 @@ Deno.serve(async (req) => {
     return `${row.id} ${kind}: ${outcome}`;
   }));
 
-  results.forEach((r) => console.log(r));
-  return Response.json({ checked: data?.length ?? 0, results });
+  const reminded = await reminders;
+  [...results, ...reminded].forEach((r) => console.log(r));
+  return Response.json({ checked: data?.length ?? 0, results, reminders: reminded });
 });

@@ -12,6 +12,7 @@ import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
 import { DividerPage } from "./Divider";
+import { WeeknightBadges } from "../../components/Weeknight";
 
 interface Props {
   recipe: BookRecipe;
@@ -42,6 +43,7 @@ function Recipe({ recipe, pageNumber, showCookButton, wideIngredients }: Props) 
       </div>
 
       <h2 className="mt-2 text-[2rem] leading-tight font-semibold text-balance sm:text-[2.5rem] short:text-[2rem]">{recipe.title}</h2>
+      <WeeknightBadges tags={recipe.weeknight_tags} size="lg" className="mt-3" />
       <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
         <OriginBadge key={recipe.id} recipe={recipe} />
         <OriginalLink recipe={recipe} />

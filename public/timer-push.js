@@ -3,6 +3,7 @@
  * The timer-push Edge Function sends { kind, timerId, title, body, url }; this shows it like a normal app
  * notification, even when the app is closed or the phone is locked. Tapping it opens (or brings back) the
  * app on that recipe's Cook mode at the right step. Loaded with importScripts (see vite.config.ts).
+ * Also the morning slow-cooker reminder: { kind: "reminder", id, title, body, url }, a gentle buzz.
  */
 self.addEventListener("push", (event) => {
   let msg = {};
@@ -16,14 +17,16 @@ self.addEventListener("push", (event) => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       // The app is open on screen: it's already ringing there, so the notification stays quiet.
       const onScreen = windows.some((w) => w.visibilityState === "visible");
-      const done = msg.kind !== "heads-up";
+      const reminder = msg.kind === "reminder";
+      const done = msg.kind !== "heads-up" && !reminder;
       await self.registration.showNotification(msg.title || "⏰ Time's up!", {
         body: msg.body || "",
-        tag: `timer-${msg.timerId || "x"}`,
+        tag: reminder ? `reminder-${msg.id || "x"}` : `timer-${msg.timerId || "x"}`,
         renotify: true,
         requireInteraction: done,
-        silent: onScreen,
-        vibrate: done ? [500, 250, 500, 250, 500, 250, 500] : [200],
+        // A reminder isn't ringing anywhere in the app, so it always makes its sound.
+        silent: onScreen && !reminder,
+        vibrate: done ? [500, 250, 500, 250, 500, 250, 500] : reminder ? [300, 150, 300] : [200],
         icon: "/recipe-book/icon-192.png",
         badge: "/recipe-book/favicon-32.png",
         data: { url: msg.url || "/recipe-book/book" },

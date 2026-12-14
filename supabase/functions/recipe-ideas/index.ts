@@ -19,6 +19,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 // The app's own taste matcher ("Peppers" = bell peppers, not black pepper; hidden allergens), so both agree.
 import { someoneWontEat, type TasteProfile } from "../../../src/features/tastes/match.ts";
 import { countryByCode } from "../../../src/features/passport/countries.ts";
+import { cleanWeeknightTags, QUICK_MAX_MINUTES, WEEKNIGHT_RULE } from "../../../src/lib/weeknight.ts";
 
 // Same model as Ask Moose and the recipe reader.
 const MODEL = "claude-sonnet-5-5";
@@ -75,16 +76,32 @@ const siteOf = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 const sameUrl = (a: string, b: string) => a.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") === b.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
 
 type Taste = { name: string; kid: boolean; loves: string[]; dislikes: string[]; wont_eat: string[]; allergies: string[]; note: string | null };
-type Candidate = { title: string; url: string; site?: string; why: string; main_ingredients?: string[] };
-export type Idea = { title: string; url: string; site: string; why: string; image: string | null };
+type Candidate = { title: string; url: string; site?: string; why: string; main_ingredients?: string[]; weeknight_tags?: string[] };
+export type Idea = { title: string; url: string; site: string; why: string; image: string | null; minutes?: number | null; weeknight_tags?: string[] };
 
-/** Every "recipeIngredient" in the page's recipe data (JSON-LD), if it has any. */
-function pageIngredients(html: string): string[] {
+/** "PT1H15M" -> 75 */
+function isoMinutes(v: unknown): number | null {
+  if (typeof v !== "string") return null;
+  const m = v.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/i);
+  if (!m) return null;
+  const min = Number(m[1] ?? 0) * 1440 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
+  return min > 0 ? min : null;
+}
+
+/** Every "recipeIngredient" in the page's recipe data (JSON-LD), if it has any, and its time start to finish. */
+function pageRecipe(html: string): { ingredients: string[]; minutes: number | null } {
   const out: string[] = [];
+  let total: number | null = null;
+  let parts = 0;
   const walk = (x: unknown) => {
     if (Array.isArray(x)) return x.forEach(walk);
     if (x && typeof x === "object") {
-      for (const [k, v] of Object.entries(x)) {
+      const o = x as Record<string, unknown>;
+      if (Array.isArray(o.recipeIngredient)) {
+        total ??= isoMinutes(o.totalTime);
+        parts ||= (isoMinutes(o.prepTime) ?? 0) + (isoMinutes(o.cookTime) ?? 0);
+      }
+      for (const [k, v] of Object.entries(o)) {
         if (k === "recipeIngredient" && Array.isArray(v)) out.push(...v.filter((i): i is string => typeof i === "string"));
         else walk(v);
       }
@@ -97,11 +114,11 @@ function pageIngredients(html: string): string[] {
       /* not valid JSON: skip */
     }
   }
-  return out;
+  return { ingredients: out, minutes: total ?? (parts || null) };
 }
 
-/** The page's photo (og:image) and ingredients. Also tells us the page really opens. */
-async function readPage(url: string): Promise<{ ok: boolean; image: string | null; ingredients: string[] }> {
+/** The page's photo (og:image), ingredients and minutes. Also tells us the page really opens. */
+async function readPage(url: string): Promise<{ ok: boolean; image: string | null; ingredients: string[]; minutes: number | null }> {
   try {
     const res = await fetch(url, {
       redirect: "follow",
@@ -112,8 +129,8 @@ async function readPage(url: string): Promise<{ ok: boolean; image: string | nul
         "Accept-Language": "en-CA,en;q=0.9",
       },
     });
-    if (res.status === 404 || res.status === 410) return { ok: false, image: null, ingredients: [] };
-    if (!res.ok) return { ok: true, image: null, ingredients: [] }; // some sites block robots; the link may still be fine
+    if (res.status === 404 || res.status === 410) return { ok: false, image: null, ingredients: [], minutes: null };
+    if (!res.ok) return { ok: true, image: null, ingredients: [], minutes: null }; // some sites block robots; the link may still be fine
     const html = (await res.text()).slice(0, 1_500_000);
     const meta = (prop: string) =>
       html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`, "i"))?.[1] ??
@@ -128,9 +145,9 @@ async function readPage(url: string): Promise<{ ok: boolean; image: string | nul
         image = null;
       }
     }
-    return { ok: true, image, ingredients: pageIngredients(html) };
+    return { ok: true, image, ...pageRecipe(html) };
   } catch {
-    return { ok: true, image: null, ingredients: [] }; // slow site: keep it, without a photo
+    return { ok: true, image: null, ingredients: [], minutes: null }; // slow site: keep it, without a photo
   }
 }
 
@@ -144,6 +161,8 @@ function prompt(opts: {
   recent: string[];
   /** "Where should we go next?" on the passport: dishes from this country only. */
   country?: string;
+  /** "⚡ Quick weeknight": ready in 30 minutes or less */
+  quick?: boolean;
 }): string {
   const list = (xs: string[]) => (xs.length ? xs.join(", ") : "none");
   const tastes = opts.tastes
@@ -179,11 +198,14 @@ Your task:
 ${opts.country
     ? `2. This time they want to taste ${opts.country}: pick 6 candidates that are real dishes from ${opts.country} (home cooking people eat there, not just "inspired by"), as close as you can to the flavours and effort level they love, and clearly different from recipes they already have. Recipe sites have fewer dishes from one country, so use all your searches, each for a different well-known dish from ${opts.country} (e.g. "<dish name> recipe").`
     : "2. Pick 6 candidates that share the style, flavours or effort level of what they love, but are clearly different dishes (not a variation of a recipe they already have). Mix it up: not 5 of the same cuisine."}
-3. Never pick anything with an ingredient on anyone's WON'T EAT or ALLERGIES list, including hidden sources (fish sauce, Worcestershire and Caesar dressing contain fish; soy sauce and most breadcrumbs contain gluten; pesto contains nuts; mayonnaise contains egg). Prefer dinners a family with kids would enjoy on a weeknight.
+${opts.quick ? `2b. This time they need QUICK WEEKNIGHT dinners: every candidate must be ready in ${QUICK_MAX_MINUTES} minutes or less from start to table (all prep and cooking), going by the recipe's own total time. Search for quick or 30-minute recipes; skip anything that needs marinating, long simmering or oven roasting. Make the 6 candidates 6 clearly different dishes (e.g. not two fried rices or two stir-fries of the same kind), using at least 3 different main ingredients or cuisines.\n` : ""}3. Never pick anything with an ingredient on anyone's WON'T EAT or ALLERGIES list, including hidden sources (fish sauce, Worcestershire and Caesar dressing contain fish; soy sauce and most breadcrumbs contain gluten; pesto contains nuts; mayonnaise contains egg). Prefer dinners a family with kids would enjoy on a weeknight.
 4. Only use links you actually found in your search results, to a single recipe's page (not a list, category or video page).
 
+Also tag each one for busy weeknights:
+${WEEKNIGHT_RULE}
+
 When you're done, answer with only this JSON (no other text):
-{"ideas":[{"title":"the dish name, short and plain (no \\"Recipe\\", \\"Easy\\", \\"How to make it\\" or site name)","url":"https://...","site":"site name, e.g. RecipeTin Eats","main_ingredients":["...","..."],"why":"one friendly sentence to the family, e.g. \\"You loved Beef Stew; this has the same slow-cooked, rich gravy but with...\\" (max 25 words, mention a recipe they rated or a taste they love by name)"}]}`;
+{"ideas":[{"weeknight_tags":["..."],"title":"the dish name, short and plain (no \\"Recipe\\", \\"Easy\\", \\"How to make it\\" or site name)","url":"https://...","site":"site name, e.g. RecipeTin Eats","main_ingredients":["...","..."],"why":"one friendly sentence to the family, e.g. \\"You loved Beef Stew; this has the same slow-cooked, rich gravy but with...\\" (max 25 words, mention a recipe they rated or a taste they love by name)"}]}`;
 }
 
 Deno.serve(async (req) => {
@@ -207,6 +229,7 @@ Deno.serve(async (req) => {
     const hh = me.household_id as string;
     const body = await req.json().catch(() => ({}));
     const place = typeof body.country === "string" ? countryByCode(body.country) : undefined;
+    const quick = body.quick === true;
 
     const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
@@ -281,6 +304,7 @@ Deno.serve(async (req) => {
           dismissed: dismissed.map((d) => d.title),
           recent: recent.map((i) => i.title),
           country: place?.name,
+          quick,
         }),
       },
     ];
@@ -354,6 +378,8 @@ Deno.serve(async (req) => {
     const ideas: Idea[] = passed
       .map((c, i) => ({ c, page: pages[i] }))
       .filter((x) => x.page.ok)
+      // Quick weeknight: the page's own total time must agree (when it gives one).
+      .filter(({ page }) => !quick || page.minutes === null || page.minutes <= QUICK_MAX_MINUTES)
       // Nobody's won't-eat or allergy items: in the name, the main ingredients, or the page's full ingredient list.
       .filter(({ c, page }) => !someoneWontEat([c.title, ...(c.main_ingredients ?? []), ...page.ingredients].join("\n"), profiles))
       .slice(0, WANT)
@@ -363,6 +389,8 @@ Deno.serve(async (req) => {
         site: (c.site?.trim() || siteOf(c.url)).slice(0, 60),
         why: c.why.trim().slice(0, 240),
         image: page.image,
+        minutes: page.minutes,
+        weeknight_tags: cleanWeeknightTags(quick && page.minutes === null ? [...(c.weeknight_tags ?? []), "quick"] : c.weeknight_tags, { total_min: page.minutes }),
       }));
     if (!ideas.length) throw new HttpError(502, "The ideas found didn't suit everyone this time. Try again.");
 

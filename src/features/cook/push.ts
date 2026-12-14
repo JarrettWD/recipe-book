@@ -89,6 +89,54 @@ export async function turnOnPush(): Promise<string | null> {
   }
 }
 
+// ── Slow-cooker reminders (the meal plan) ──────────────────────────────────────────────────────────
+
+const REMINDER_KEY = "plan-reminder-endpoint";
+
+/** Is this phone saved for the signed-in person's slow-cooker reminders? */
+export async function reminderPhoneOn(): Promise<boolean> {
+  try {
+    if (computeState() !== "on") return false;
+    const sub = await subscription(false);
+    return !!sub && localStorage.getItem(REMINDER_KEY) === sub.endpoint;
+  } catch {
+    return false;
+  }
+}
+
+/** Must run straight from a tap: asks the phone, then saves it for the person signed in (push_devices). */
+export async function turnOnReminders(): Promise<string | null> {
+  const now = computeState();
+  if (now === "needs-install") return "On iPhone and iPad, add the app to the Home Screen first (Share, then Add to Home Screen), and open it from there.";
+  if (now === "unsupported") return "This browser can't show notifications. Try the installed app, or Chrome or Safari.";
+  try {
+    const answer = await Notification.requestPermission();
+    refresh();
+    if (answer !== "granted") return answer === "denied" ? "Notifications are blocked. You can allow them in the phone's settings for this app." : "Notifications weren't turned on.";
+    const sub = await subscription(true);
+    if (!sub) return "This phone couldn't set up notifications here. Open the installed app (or the web address) and try again.";
+    const { error } = await supabase.rpc("save_push_device", { sub: sub.toJSON() });
+    if (error) return `Couldn't save this phone: ${error.message}`;
+    localStorage.setItem(REMINDER_KEY, sub.endpoint);
+    return null;
+  } catch (e) {
+    return `Couldn't turn on reminders: ${(e as Error).message}`;
+  }
+}
+
+/** Stops reminders on this phone (the timers' alarms still work). */
+export async function turnOffReminders(): Promise<string | null> {
+  try {
+    const sub = await subscription(false);
+    localStorage.removeItem(REMINDER_KEY);
+    if (!sub) return null;
+    const { error } = await supabase.from("push_devices").delete().eq("endpoint", sub.endpoint);
+    return error ? `Couldn't forget this phone: ${error.message}` : null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
 async function subscription(create: boolean): Promise<PushSubscription | null> {
   const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL);
   if (!reg) return null; // no service worker (e.g. while developing): in-app alarms only

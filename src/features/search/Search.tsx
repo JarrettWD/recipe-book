@@ -11,6 +11,8 @@ import {
   field, forgetSearches, makeSearchable, pieces, recentSearches, rememberSearch, search, searchTerms,
   type FieldKind, type Hit, type MatchPart, type Searchable,
 } from "../../lib/search";
+import { hasWeeknight, WeeknightBadges, WeeknightFilter } from "../../components/Weeknight";
+import { WEEKNIGHT_TAGS, type WeeknightTag } from "../../lib/weeknight";
 
 /*
  * Search: a magnifying glass in the top bar opens a search box (keyboard ready). Results come as you
@@ -25,6 +27,7 @@ interface Found {
   dungeon: boolean;
   photo: string | null;
   stars: { avg: number; count: number } | null;
+  weeknight: string[];
 }
 
 interface SearchData {
@@ -41,6 +44,7 @@ type RecipeRowForSearch = {
   notes: string | null;
   dungeon_at: string | null;
   hero_image_path: string | null;
+  weeknight_tags: string[] | null;
   chapters: Pick<Chapter, "name" | "colour"> | null;
   family_notes: { body: string }[] | null;
 };
@@ -54,7 +58,7 @@ async function load(): Promise<SearchData> {
   const [rc, ch, m, r] = await Promise.all([
     supabase
       .from("recipes")
-      .select("id, title, ingredients, tags, notes, dungeon_at, hero_image_path, chapters(name, colour), family_notes(body)")
+      .select("id, title, ingredients, tags, notes, dungeon_at, hero_image_path, weeknight_tags, chapters(name, colour), family_notes(body)")
       .is("parent_recipe_id", null),
     supabase.from("chapters").select("*").order("sort_order"),
     supabase.from("family_members").select("id, display_name, is_kid, sort_order"),
@@ -83,6 +87,7 @@ async function load(): Promise<SearchData> {
       dungeon: !!x.dungeon_at,
       photo: x.hero_image_path ? links[x.hero_image_path] ?? null : null,
       stars,
+      weeknight: x.weeknight_tags ?? [],
     });
     items.push(
       makeSearchable(x.id, [
@@ -90,6 +95,7 @@ async function load(): Promise<SearchData> {
         field("chapter", x.chapters?.name),
         isFav ? field("chapter", fav!.name) : null,
         ...(x.tags ?? []).map((t) => field("tag", t)),
+        ...WEEKNIGHT_TAGS.filter((t) => x.weeknight_tags?.includes(t.key)).map((t) => field("tag", t.label.toLowerCase())),
         ...(x.ingredients ?? []).map((i) => {
           const { amount, item, prep } = ingredientLine(i);
           return field("ingredient", [amount, item].filter(Boolean).join(" ") + (prep ? `, ${prep}` : ""));
@@ -158,6 +164,7 @@ function SearchScreen({ inputRef, onClose }: { inputRef: React.RefObject<HTMLInp
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [withDungeon, setWithDungeon] = useState(false);
+  const [weeknight, setWeeknight] = useState<WeeknightTag | null>(null);
   const [data, setData] = useState<SearchData | null>(cached);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState(recentSearches);
@@ -190,16 +197,20 @@ function SearchScreen({ inputRef, onClose }: { inputRef: React.RefObject<HTMLInp
 
   const terms = useMemo(() => searchTerms(deferred), [deferred]);
   const hits = useMemo(() => {
-    if (!data || !terms.length) return [];
-    const items = withDungeon ? data.items : data.items.filter((i) => !data.recipes.get(i.id)?.dungeon);
-    return search(items, terms);
-  }, [data, terms, withDungeon]);
-  const hiddenInDungeon = useMemo(
-    () => (!withDungeon && data && terms.length ? search(data.items.filter((i) => data.recipes.get(i.id)?.dungeon), terms).length : 0),
-    [data, terms, withDungeon],
-  );
+    if (!data || (!terms.length && !weeknight)) return [];
+    const items = data.items.filter((i) => {
+      const r = data.recipes.get(i.id);
+      return (withDungeon || !r?.dungeon) && hasWeeknight(r?.weeknight, weeknight);
+    });
+    return terms.length ? search(items, terms) : everything(items, data.recipes);
+  }, [data, terms, withDungeon, weeknight]);
+  const hiddenInDungeon = useMemo(() => {
+    if (withDungeon || !data || (!terms.length && !weeknight)) return 0;
+    const items = data.items.filter((i) => data.recipes.get(i.id)?.dungeon && hasWeeknight(data.recipes.get(i.id)?.weeknight, weeknight));
+    return terms.length ? search(items, terms).length : items.length;
+  }, [data, terms, withDungeon, weeknight]);
 
-  useEffect(() => setActive(0), [deferred, withDungeon]);
+  useEffect(() => setActive(0), [deferred, withDungeon, weeknight]);
 
   function openRecipe(hit: Hit) {
     const r = data?.recipes.get(hit.id);
@@ -230,7 +241,8 @@ function SearchScreen({ inputRef, onClose }: { inputRef: React.RefObject<HTMLInp
     inputRef.current?.focus();
   };
 
-  const searching = deferred.trim().length > 0;
+  const searching = deferred.trim().length > 0 || !!weeknight;
+  const chosen = WEEKNIGHT_TAGS.find((t) => t.key === weeknight);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex bg-paper sm:bg-ink/45 sm:p-6 sm:pt-[max(1.5rem,6svh)]"
@@ -270,6 +282,9 @@ function SearchScreen({ inputRef, onClose }: { inputRef: React.RefObject<HTMLInp
           </button>
         </div>
 
+        {/* ⚡ Quick, 🍲 Slow cooker, ❄️ Make-ahead */}
+        <WeeknightFilter value={weeknight} onChange={setWeeknight} scroll className="border-b border-rule px-3 py-2" />
+
         {/* Recent searches and the Dungeon toggle */}
         <div className="flex flex-wrap items-center gap-2 border-b border-rule px-3 py-2">
           {recent.length > 0 && (
@@ -307,7 +322,9 @@ function SearchScreen({ inputRef, onClose }: { inputRef: React.RefObject<HTMLInp
             </p>
           ) : hits.length === 0 ? (
             <div className="px-4 py-10 text-center" role="status">
-              <p className="text-lg font-semibold">No recipes found for “{deferred.trim()}”</p>
+              <p className="text-lg font-semibold">
+                {deferred.trim() ? `No ${chosen ? `${chosen.emoji} ${chosen.label} ` : ""}recipes found for “${deferred.trim()}”` : `No ${chosen!.emoji} ${chosen!.label} recipes yet`}
+              </p>
               {hiddenInDungeon > 0 && (
                 <button type="button" onClick={() => setWithDungeon(true)} className="tap mt-2 text-ink-soft underline underline-offset-4">
                   {hiddenInDungeon} in the Dungeon — show {hiddenInDungeon === 1 ? "it" : "them"}
@@ -340,6 +357,15 @@ function SearchScreen({ inputRef, onClose }: { inputRef: React.RefObject<HTMLInp
   );
 }
 
+/** A chip on and nothing typed: every recipe with that tag, A to Z. */
+function everything(items: Searchable[], recipes: Map<string, Found>): Hit[] {
+  return items
+    .map((i) => recipes.get(i.id)!)
+    .filter(Boolean)
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .map((r) => ({ id: r.id, score: 0, title: { kind: "title" as const, text: r.title, ranges: [] }, parts: [] }));
+}
+
 const KIND_LABEL: Record<FieldKind, string> = { title: "title", chapter: "chapter", tag: "tag", ingredient: "ingredient", note: "note" };
 
 function Result({ id, hit, recipe, active, onOpen, onHover }: {
@@ -370,6 +396,7 @@ function Result({ id, hit, recipe, active, onOpen, onHover }: {
               {recipe.chapter?.name ?? "No chapter"}
             </span>
             {recipe.dungeon && <span className="rounded-full bg-[#4A3F5C] px-2 text-xs leading-5 font-semibold text-paper">Dungeon</span>}
+            <WeeknightBadges tags={recipe.weeknight} size="sm" />
             {recipe.stars && (
               <span aria-label={`Family average ${recipe.stars.avg.toFixed(1)} stars from ${recipe.stars.count}`}>
                 <span aria-hidden className="text-[#D99A1E]">★</span> {recipe.stars.avg.toFixed(1)}

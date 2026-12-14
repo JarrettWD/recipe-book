@@ -7,6 +7,8 @@ import { planMeal } from "../plan/api";
 import { DayChooser } from "../plan/Sheet";
 import { addDays, dayLabel, iso, weekDays, weekFrom } from "../plan/week";
 import { countryByCode, flagOf } from "../passport/countries";
+import { WEEKNIGHT_STYLE, WeeknightBadges } from "../../components/Weeknight";
+import { QUICK_MAX_MINUTES } from "../../lib/weeknight";
 
 /*
  * "Try something new": 3 recipes from well-known recipe sites, picked by Claude (with web search) for what the
@@ -17,7 +19,7 @@ import { countryByCode, flagOf } from "../passport/countries";
  * From the passport's "Where should we go next?", ?country=PE looks for dishes from that country.
  */
 
-type Idea = { title: string; url: string; site: string; why: string; image: string | null };
+type Idea = { title: string; url: string; site: string; why: string; image: string | null; minutes?: number | null; weeknight_tags?: string[] };
 type IdeaSet = { id: string; created_at: string; based_on: "ratings" | "tastes"; items: Idea[] };
 
 export function Component() {
@@ -49,6 +51,8 @@ function Ideas({ me }: { me: Profile }) {
   const [placing, setPlacing] = useState<Idea | null>(null);
   const [planned, setPlanned] = useState<Record<string, string>>({}); // url -> day
   const [week, setWeek] = useState<Record<string, { title: string }[]>>({});
+  /** "⚡ Quick weeknight": only recipes ready in 30 minutes or less */
+  const [quick, setQuick] = useState(false);
 
   const load = useCallback(async () => {
     const [s, d, l] = await Promise.all([
@@ -81,7 +85,7 @@ function Ideas({ me }: { me: Profile }) {
     setError(null);
     setSeconds(0);
     setSearching(Date.now());
-    const { data, error } = await supabase.functions.invoke<{ set: IdeaSet; used: number; limit: number }>("recipe-ideas", { body: { tz: tz(), country: place?.code } });
+    const { data, error } = await supabase.functions.invoke<{ set: IdeaSet; used: number; limit: number }>("recipe-ideas", { body: { tz: tz(), country: place?.code, quick } });
     setSearching(null);
     if (error) {
       let message = error.message;
@@ -185,8 +189,14 @@ function Ideas({ me }: { me: Profile }) {
         </div>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" aria-pressed={quick} disabled={searching !== null} onClick={() => setQuick((v) => !v)}
+          className={`tap inline-flex h-14 w-full items-center justify-center gap-2 rounded-full border-2 px-5 text-lg font-bold sm:w-auto ${
+            quick ? WEEKNIGHT_STYLE.quick : "border-rule bg-white/70 hover:bg-paper-deep"
+          }`}>
+          <span aria-hidden>{quick ? "✓" : "⚡"}</span> Quick weeknight <span className="font-normal">({QUICK_MAX_MINUTES} min or less)</span>
+        </button>
         <button type="button" className="btn-primary h-14 w-full px-6 text-lg sm:w-auto" disabled={searching !== null || remaining === 0} onClick={() => void search()}>
-          {searching !== null ? "Searching…" : place ? `✨ Find 3 recipes from ${place.name}` : latest ? "✨ Find 3 more" : "✨ Find 3 new recipes"}
+          {searching !== null ? "Searching…" : `✨ Find 3 ${quick ? "quick " : latest && !place ? "more " : "new "}recipes${place ? ` from ${place.name}` : ""}`}
         </button>
         {left && (
           <p className="text-ink-soft" aria-live="polite">
@@ -264,7 +274,10 @@ function IdeaCard({ idea, editor, plannedOn, onBook, onWeek, onNo }: {
       )}
       <div className="flex flex-1 flex-col p-4">
         <h3 className="font-display text-2xl leading-tight font-semibold">{idea.title}</h3>
-        <p className="mt-0.5 text-sm font-semibold tracking-wide text-ink-soft uppercase">{idea.site}</p>
+        <p className="mt-0.5 text-sm font-semibold tracking-wide text-ink-soft uppercase">
+          {idea.site}{idea.minutes ? <span className="normal-case"> · ⏱ {idea.minutes} min</span> : null}
+        </p>
+        <WeeknightBadges tags={idea.weeknight_tags} className="mt-2" />
         <p className="mt-2 flex-1 text-lg leading-snug">{idea.why}</p>
         <div className="mt-3 grid gap-2">
           {editor && (

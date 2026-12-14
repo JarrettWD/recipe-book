@@ -13,6 +13,7 @@ import { isPdf, MAX_PDF_MB, originRow } from "../../lib/pdfImport";
 import { askOrigin } from "../passport/api";
 import { tidyExtraction, tidyIngredients } from "../../lib/units";
 import { takeShared } from "../../lib/shared";
+import { cleanWeeknightTags } from "../../lib/weeknight";
 
 const FAMILY_KEY = "recipe-import-family";
 
@@ -241,6 +242,7 @@ export function Component() {
         tags: draft.tags,
         notes: draft.notes.trim() || null,
         ...originRow(draft),
+        weeknight_tags: cleanWeeknightTags(draft.weeknight_tags),
         created_by: profile.id,
       })
       .select("id")

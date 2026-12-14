@@ -15,6 +15,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { countryByCode } from "../../../src/features/passport/countries.ts";
+import { cleanWeeknightTags, WEEKNIGHT_RULE } from "../../../src/lib/weeknight.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const MAX_PAGE_BYTES = 3_000_000;
@@ -49,7 +50,7 @@ const RECIPE_SCHEMA = {
   required: [
     "is_recipe", "title", "servings", "prep_min", "cook_min", "total_min",
     "ingredients", "steps", "notes", "suggested_chapter", "tags", "serving_suggestions",
-    "origin_country", "origin_label",
+    "origin_country", "origin_label", "weeknight_tags",
   ],
   properties: {
     is_recipe: { type: "boolean" },
@@ -82,12 +83,14 @@ const RECIPE_SCHEMA = {
     notes: nullableString,
     origin_country: nullableString,
     origin_label: nullableString,
+    weeknight_tags: { type: "array", items: { type: "string", enum: ["quick", "slow_cooker", "make_ahead"] } },
   },
 } as const;
 
 // Where the dish is from (the cooking passport). Added to every prompt that reads a recipe.
 const ORIGIN_RULE = `- origin_country: where the dish is from, as a two-letter ISO 3166-1 code (e.g. "MA" for Morocco, "CN" for China). For fusion or family home dishes, pick the closest honest origin: e.g. pancakes a Canadian family makes: "CA"; General Tso's chicken: "US", because it's Chinese-American. null only if there's truly no way to tell.
-- origin_label: how to say where it's from, in a few words: usually just the country's name ("Morocco"); with the region when it matters for the dish ("Sichuan, China", "Provence, France"); or the style for a fusion dish ("Chinese-American", "Tex-Mex"). null when origin_country is null.`;
+- origin_label: how to say where it's from, in a few words: usually just the country's name ("Morocco"); with the region when it matters for the dish ("Sichuan, China", "Provence, France"); or the style for a fusion dish ("Chinese-American", "Tex-Mex"). null when origin_country is null.
+${WEEKNIGHT_RULE}`;
 
 const SYSTEM_PROMPT = `You turn recipe web pages into clean, structured entries for a family cookbook.
 
@@ -756,4 +759,5 @@ function tidy(out: Record<string, unknown>, chapterNames: string[]) {
     out.origin_country = country?.code ?? null;
     const label = typeof out.origin_label === "string" ? out.origin_label.trim().slice(0, 60) : "";
     out.origin_label = country ? label || country.name : null;
+    out.weeknight_tags = cleanWeeknightTags(out.weeknight_tags, out as { prep_min?: number | null; cook_min?: number | null; total_min?: number | null });
 }

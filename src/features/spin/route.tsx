@@ -14,6 +14,7 @@ import type { Chapter, RecipeRow } from "../../lib/types";
 import { DancingMoose, MoosePointer, type MooseMode } from "./Moose";
 import { setSoundOn, soundOn, tick, wakeAudio } from "./sounds";
 import { chooseFanfare, chosenFanfare, FANFARES, fanfareName, fanfareTiming, playFanfare, resolveFanfare, stopFanfare, type FanfareChoice, type FanfareId } from "./fanfares";
+import { WeeknightBadges } from "../../components/Weeknight";
 
 /*
  * "What's for dinner?": a candy-coloured prize wheel of recipes, in the girls' design, with Chef
@@ -26,12 +27,11 @@ import { chooseFanfare, chosenFanfare, FANFARES, fanfareName, fanfareTiming, pla
  * - Reduced motion: no spin, wobble, dance or confetti; the winner shows at once.
  */
 
-type Choice = Pick<RecipeRow, "id" | "title" | "chapter_id" | "prep_min" | "cook_min" | "total_min" | "dungeon_at" | "ingredients" | "servings"> & {
+type Choice = Pick<RecipeRow, "id" | "title" | "chapter_id" | "prep_min" | "cook_min" | "total_min" | "dungeon_at" | "ingredients" | "servings" | "weeknight_tags"> & {
   chapters: Pick<Chapter, "name" | "colour"> | null;
 };
 
 const MAX_SLICES = 10;
-const QUICK_MINUTES = 45;
 const SPIN_MS = 5200;
 /** A pause on the landed slice before the winner card pops up. */
 const REVEAL_MS = 450;
@@ -117,7 +117,8 @@ function Spin() {
   // Filters (defaults: any chapter, no filters)
   const [chapterId, setChapterId] = useState("");
   const [favOnly, setFavOnly] = useState(false);
-  const [quick, setQuick] = useState(false);
+  /** "Any", ⚡ Quick or 🍲 Slow cooker (works together with "Skip meals someone won't eat") */
+  const [weeknight, setWeeknight] = useState<"any" | "quick" | "slow_cooker">("any");
 
   const [vetoed, setVetoed] = useState<Choice[]>([]);
   const [shuffleCount, setShuffleCount] = useState(0);
@@ -145,7 +146,7 @@ function Spin() {
         supabase.from("chapters").select("*").order("sort_order"),
         supabase
           .from("recipes")
-          .select("id, title, chapter_id, prep_min, cook_min, total_min, dungeon_at, ingredients, servings, chapters(name, colour)")
+          .select("id, title, chapter_id, prep_min, cook_min, total_min, dungeon_at, ingredients, servings, weeknight_tags, chapters(name, colour)")
           .is("parent_recipe_id", null)
           .is("dungeon_at", null), // never the Dungeon
       ]);
@@ -170,10 +171,10 @@ function Spin() {
         !out.has(r.id) &&
         (!chapterId || r.chapter_id === chapterId) &&
         (!favOnly || isFavourite(r)) &&
-        (!quick || (timeNeeded(r) ?? Infinity) <= QUICK_MINUTES) &&
+        (weeknight === "any" || (r.weeknight_tags ?? []).includes(weeknight)) &&
         (!skipWontEat || !canSkip || !someoneWontEat(tasteText(r), tasteList)),
     );
-  }, [all, vetoed, chapterId, favOnly, quick, isFavourite, skipWontEat, canSkip, tasteList]);
+  }, [all, vetoed, chapterId, favOnly, weeknight, isFavourite, skipWontEat, canSkip, tasteList]);
 
   // Up to 10 slices, in a random order; shuffleCount picks a fresh 10.
   const slices = useMemo(
@@ -290,7 +291,7 @@ function Spin() {
   if (error) return page(<p role="alert" className="p-6 text-[#E0218A]">Couldn't load the recipes: {error}</p>);
   if (!all || ratingsStatus === "loading") return page(<p className="p-6 text-lg">Getting the wheel ready…</p>);
 
-  const anyFilter = !!chapterId || favOnly || quick || (skipWontEat && canSkip);
+  const anyFilter = !!chapterId || favOnly || weeknight !== "any" || (skipWontEat && canSkip);
   const canVeto = !!landed && !spinning && !vetoUsed && slices.length > 1;
   const chip = (on: boolean, ring: string) =>
     `tap flex items-center gap-2 rounded-full border-2 px-3.5 text-[15px] font-semibold transition-colors sm:px-4 sm:text-base disabled:opacity-45 ${
@@ -356,18 +357,23 @@ function Spin() {
             >
               <span aria-hidden>★</span> Only family favourites (4+ stars)
             </button>
-            <button
-              type="button"
-              className={chip(quick, "border-[#4CC9F0]")}
-              aria-pressed={quick}
-              disabled={spinning}
-              onClick={() => {
-                setQuick((v) => !v);
-                filtersChanged();
-              }}
-            >
-              <span aria-hidden>⏱</span> Under {QUICK_MINUTES} minutes
-            </button>
+            <div role="group" aria-label="Busy weeknight" className="flex gap-1.5">
+              {([["any", "", "Any"], ["quick", "⚡", "Quick"], ["slow_cooker", "🍲", "Slow cooker"]] as const).map(([key, emoji, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={chip(weeknight === key, "border-[#4CC9F0]")}
+                  aria-pressed={weeknight === key}
+                  disabled={spinning}
+                  onClick={() => {
+                    setWeeknight(key);
+                    filtersChanged();
+                  }}
+                >
+                  {emoji && <span aria-hidden>{emoji}</span>} {label}
+                </button>
+              ))}
+            </div>
             {canSkip && (
               <button
                 type="button"
@@ -401,7 +407,7 @@ function Spin() {
                 <span>No recipes match{vetoed.length ? " (after “Not tonight!”)" : ""}.</span>
                 {anyFilter && (
                   <button type="button" className={link} onClick={() => {
-                    setChapterId(""); setFavOnly(false); setQuick(false); setSkipWontEat(false); filtersChanged();
+                    setChapterId(""); setFavOnly(false); setWeeknight("any"); setSkipWontEat(false); filtersChanged();
                   }}>
                     Clear filters
                   </button>
@@ -846,6 +852,7 @@ function WinnerCard(props: {
               </span>
             )}
             {time && <span>⏱ {minutes(time)}</span>}
+            <WeeknightBadges tags={winner.weeknight_tags} />
           </p>
         )}
         <DancingMoose mode={mooseMode}className="mx-auto mt-1 h-[clamp(7.5rem,22svh,15rem)] w-auto" />

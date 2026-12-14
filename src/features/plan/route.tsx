@@ -14,6 +14,9 @@ import { LeftoversSheet, type LeftoverOf } from "../moose/Leftovers";
 import { countryByCode, flagOf } from "../passport/countries";
 import { aNight, nightName } from "../globe/api";
 import { QuizSheet } from "../globe/Quiz";
+import { hasWeeknight, WeeknightBadges, WeeknightFilter } from "../../components/Weeknight";
+import type { WeeknightTag } from "../../lib/weeknight";
+import { BusySheet, niceTime, ReminderPhone, useBusyNights } from "./busy";
 
 /*
  * "This week": dinner for each day, Monday to Sunday, with arrows (or a swipe) for other weeks.
@@ -23,6 +26,8 @@ import { QuizSheet } from "../globe/Quiz";
  * - Owner: the private calendar link (Google Calendar). Everyone here: Print (a plain Mon–Sun table).
  * - Kid: sees the plan, asks for recipes ("Request this!") and takes their requests back.
  * - Country nights (from Spin the globe) show a badge and "Quiz time!" (3 checked questions for the table).
+ * - Busy nights (⚽, busy.tsx): the picker puts ⚡ Quick and 🍲 Slow cooker recipes first on those days;
+ *   🍲 dishes show when to start them, and the chosen people get a morning reminder.
  * - Viewer: not here (the menu hides it and the database refuses).
  * Changes from other phones show up straight away.
  */
@@ -52,7 +57,7 @@ export function Component() {
   );
 }
 
-const RECIPE_COLS = "id, title, servings, ingredients";
+const RECIPE_COLS = "id, title, servings, ingredients, weeknight_tags, cook_min, total_min";
 
 function Planner({ me }: { me: Profile }) {
   const editor = canEdit(me);
@@ -73,6 +78,8 @@ function Planner({ me }: { me: Profile }) {
   const [making, setMaking] = useState(false);
   const [calendar, setCalendar] = useState(false);
   const [leftovers, setLeftovers] = useState<{ of: LeftoverOf } | null>(null);
+  const [busySheet, setBusySheet] = useState(false);
+  const busy = useBusyNights(me, week);
 
   // Saves still on their way: a reload meanwhile would show an older number, so it waits for them.
   const pending = useRef(0);
@@ -237,6 +244,9 @@ function Planner({ me }: { me: Profile }) {
           <Link to="/ideas" className="btn-ghost h-12">✨ Try something new</Link>
           <button type="button" className="btn-ghost h-12" onClick={() => setLeftovers({ of: null })}>💡 Leftover ideas</button>
           <button type="button" className="btn-ghost h-12" disabled={!plan} onClick={() => window.print()}>🖨️ Print</button>
+          {editor && (
+            <button type="button" className="btn-ghost h-12" disabled={!busy.settings} onClick={() => setBusySheet(true)}>⚽ Busy nights</button>
+          )}
           {isOwner(me) && <button type="button" className="btn-ghost h-12" onClick={() => setCalendar(true)}>📅 Calendar link</button>}
           {!editor && (
             <button type="button" className="btn-ghost h-12 text-lg" onClick={() => setPicking({ request: true })}>🙋 Request a meal</button>
@@ -244,6 +254,11 @@ function Planner({ me }: { me: Profile }) {
         </div>
 
         {error && <p role="alert" className="mt-4 rounded-lg bg-accent/10 p-3 text-accent">Couldn't load the plan: {error}</p>}
+
+        {/* On the slow-cooker reminder list, but this phone isn't set up */}
+        {busy.settings?.remind_profiles.includes(me.id) && (
+          <ReminderPhone hideWhenOn intro="🍲 You're on the slow-cooker reminder list." />
+        )}
 
         {/* Kids' requests */}
         {editor && requests.length > 0 && (
@@ -292,6 +307,22 @@ function Planner({ me }: { me: Profile }) {
                   <div className="flex items-center gap-2">
                     <h3 className="font-display text-xl font-semibold">{dayLabel(day, "long")}</h3>
                     {day === today && <span className="rounded-full bg-accent px-2.5 py-0.5 text-sm font-semibold text-paper">Today</span>}
+                    {editor ? (
+                      <button type="button" aria-pressed={busy.isBusy(day)} disabled={!busy.settings}
+                        aria-label={busy.isBusy(day) ? `${dayLabel(day, "long")} is a busy night. Tap to make it a normal night.` : `Mark ${dayLabel(day, "long")} as a busy night`}
+                        onClick={async () => { const err = await busy.toggleDay(day); if (err) say(`Couldn't change that day: ${err}`); }}
+                        className={`tap ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-base font-bold ${
+                          busy.isBusy(day) ? "border-[#2F7D4F] bg-[#D8F3DC] text-[#1B4D2E]" : "border-dashed border-rule text-ink-soft hover:bg-paper-deep"
+                        }`}>
+                        <span aria-hidden>⚽</span>{busy.isBusy(day) ? "Busy night" : "Busy?"}
+                      </button>
+                    ) : (
+                      busy.isBusy(day) && (
+                        <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border-2 border-[#2F7D4F] bg-[#D8F3DC] px-3 py-0.5 text-base font-bold text-[#1B4D2E]">
+                          <span aria-hidden>⚽</span>Busy night
+                        </span>
+                      )
+                    )}
                   </div>
                   {yesterday.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-2">
@@ -306,7 +337,7 @@ function Planner({ me }: { me: Profile }) {
                   {dishes.length > 0 && (
                     <ol className="mt-1 divide-y divide-rule/70">
                       {dishes.map((row, k) => (
-                        <DishCard key={row.id} row={row} editor={editor} first={k === 0} last={k === dishes.length - 1}
+                        <DishCard key={row.id} row={row} editor={editor} first={k === 0} last={k === dishes.length - 1} dinner={busy.settings?.dinner_time}
                           onServings={(n) => void setServings(row, n)}
                           onChange={() => setPicking({ day, replace: row })}
                           onRemove={() => void removeDish(row)}
@@ -335,6 +366,7 @@ function Planner({ me }: { me: Profile }) {
           <PlanPicker
             heading={"day" in picking ? (picking.replace ? `Instead of ${picking.replace.title}` : `Dinner on ${dayLabel(picking.day)}`) : "Ask for a meal"}
             mode={"day" in picking ? "plan" : "request"}
+            busy={"day" in picking && busy.isBusy(picking.day)}
             onRecipe={(r) => {
               setPicking(null);
               if ("day" in picking) void put(picking.day, { recipe: r }, picking.replace);
@@ -358,6 +390,9 @@ function Planner({ me }: { me: Profile }) {
           />
         )}
         {calendar && <CalendarLink onClose={() => setCalendar(false)} />}
+        {busySheet && busy.settings && (
+          <BusySheet me={me} settings={busy.settings} onSave={busy.saveSettings} onClose={() => setBusySheet(false)} />
+        )}
         {quiz && <QuizSheet country={quiz} onClose={() => setQuiz(null)} />}
         {leftovers && <LeftoversSheet of={leftovers.of} week={week} onClose={() => setLeftovers(null)} onPlanned={() => void load()} />}
         {toast && (
@@ -484,7 +519,7 @@ function Card({ title, className = "", children }: { title: string; className?: 
   );
 }
 
-function DishCard({ row, editor, first, last, onServings, onChange, onRemove, onMove, onLeftovers, onQuiz }: {
+function DishCard({ row, editor, first, last, onServings, onChange, onRemove, onMove, onLeftovers, onQuiz, dinner }: {
   row: PlanRow;
   onQuiz: () => void;
   editor: boolean;
@@ -495,8 +530,11 @@ function DishCard({ row, editor, first, last, onServings, onChange, onRemove, on
   onRemove: () => void;
   onMove: (by: -1 | 1) => void;
   onLeftovers: () => void;
+  /** Dinner time ("17:30"), for when to start a 🍲 dish */
+  dinner?: string;
 }) {
   const r = row.recipes;
+  const cookFor = r?.weeknight_tags?.includes("slow_cooker") ? (r.cook_min ?? r.total_min ?? null) : null;
   const small = "tap grid size-12 shrink-0 place-items-center rounded-xl border border-rule bg-paper text-xl hover:bg-paper-deep disabled:opacity-30";
   const c = countryByCode(row.country);
   const textTitle = c ? afterNight(row.title) : row.title;
@@ -524,6 +562,12 @@ function DishCard({ row, editor, first, last, onServings, onChange, onRemove, on
             {textTitle}
           </p>
         )
+      )}
+      {r?.weeknight_tags?.length ? <div className="mb-1"><WeeknightBadges tags={r.weeknight_tags} /></div> : null}
+      {r && cookFor && dinner && (
+        <p className="mb-1 rounded-lg bg-[#FFE9D6] px-3 py-1.5 text-base font-semibold text-[#6B2507]">
+          🍲 Start it by {startBy(dinner, cookFor)} to eat at {niceTime(dinner)}
+        </p>
       )}
       {r && (r.servings ? (
         editor ? (
@@ -569,11 +613,20 @@ function DishCard({ row, editor, first, last, onServings, onChange, onRemove, on
   );
 }
 
+/** Dinner at "17:30", 480 minutes to cook -> "9:30 am" */
+function startBy(dinner: string, cookMin: number): string {
+  const [h, m] = dinner.split(":").map(Number);
+  const start = (((h * 60 + (m || 0) - cookMin) % 1440) + 1440) % 1440;
+  return niceTime(`${Math.floor(start / 60)}:${start % 60}`);
+}
+
 let recipeCache: PickRecipe[] | null = null;
 
-function PlanPicker({ heading, mode, onRecipe, onText, onSpin, onClose }: {
+function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onSpin, onClose }: {
   heading: string;
   mode: "plan" | "request";
+  /** A ⚽ busy night: ⚡ Quick and 🍲 Slow cooker recipes first */
+  busy?: boolean;
   onRecipe: (r: PickRecipe) => void;
   onText: (title: string) => void;
   onSpin: () => void;
@@ -584,6 +637,7 @@ function PlanPicker({ heading, mode, onRecipe, onText, onSpin, onClose }: {
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [typed, setTyped] = useState("");
+  const [weeknight, setWeeknight] = useState<WeeknightTag | null>(null);
   const searchId = useId();
   const typedId = useId();
 
@@ -602,11 +656,16 @@ function PlanPicker({ heading, mode, onRecipe, onText, onSpin, onClose }: {
 
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return (recipes ?? []).filter((r) => {
+    const found = (recipes ?? []).filter((r) => {
       const hay = `${r.title} ${r.variation_name ?? ""} ${r.chapters?.name ?? ""} ${r.ingredients.map((i) => i.item).join(" ")}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
+      return words.every((w) => hay.includes(w)) && hasWeeknight(r.weeknight_tags, weeknight);
     });
-  }, [recipes, q]);
+    if (!busy) return found;
+    // Busy night: quick or slow-cooker recipes first (still A to Z within each group).
+    const easy = (r: PickRecipe) => (r.weeknight_tags ?? []).some((t) => t === "quick" || t === "slow_cooker");
+    return [...found.filter(easy), ...found.filter((r) => !easy(r))];
+  }, [recipes, q, weeknight, busy]);
+  const easyCount = busy ? shown.filter((r) => (r.weeknight_tags ?? []).some((t) => t === "quick" || t === "slow_cooker")).length : 0;
 
   function submitTyped(e: FormEvent) {
     e.preventDefault();
@@ -636,11 +695,17 @@ function PlanPicker({ heading, mode, onRecipe, onText, onSpin, onClose }: {
           <div className="shrink-0 px-4 pt-3">
             <label htmlFor={searchId} className="sr-only">Search recipes</label>
             <input id={searchId} type="search" className="field h-12 text-lg" placeholder="Search recipes or ingredients" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+            <WeeknightFilter value={weeknight} onChange={setWeeknight} scroll className="mt-2" />
+            {busy && (
+              <p className="mt-2 rounded-lg bg-[#D8F3DC] px-3 py-2 font-semibold text-[#1B4D2E]">
+                ⚽ Busy night: {easyCount ? "⚡ Quick and 🍲 Slow cooker recipes first." : "no ⚡ Quick or 🍲 Slow cooker recipes match yet."}
+              </p>
+            )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
             {error && <p role="alert" className="rounded-lg bg-accent/10 p-3 text-accent">Couldn't load the recipes: {error}</p>}
             {!recipes && !error && <p className="text-ink-soft" role="status">Loading…</p>}
-            {recipes && shown.length === 0 && <p className="text-ink-soft">No recipes match “{q}”.</p>}
+            {recipes && shown.length === 0 && <p className="text-ink-soft">{q ? `No recipes match “${q}”.` : "No recipes match."}</p>}
             <ul className="space-y-2">
               {shown.map((r) => <PickRow key={r.id} recipe={r} action={mode === "plan" ? "Plan" : "Request"} onPick={() => onRecipe(r)} />)}
             </ul>
@@ -681,6 +746,7 @@ function PickRow({ recipe, action, onPick }: { recipe: PickRecipe; action: strin
             {recipe.title}
             {recipe.variation_name && <span className="font-normal text-ink-soft"> ({recipe.variation_name})</span>}
           </span>
+          <WeeknightBadges tags={recipe.weeknight_tags} size="sm" className="my-0.5" />
           <span className="block text-sm text-ink-soft">
             {[recipe.chapters?.name, recipe.servings ? `serves ${recipe.servings}` : null].filter(Boolean).join(" · ")}
             {allergic.length > 0 && <span className="font-semibold text-[#B42318]"> · ⚠ allergy: {allergic.join(", ")}</span>}

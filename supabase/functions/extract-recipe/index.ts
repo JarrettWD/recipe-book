@@ -14,6 +14,7 @@
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
+import { countryByCode } from "../../../src/features/passport/countries.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const MAX_PAGE_BYTES = 3_000_000;
@@ -48,6 +49,7 @@ const RECIPE_SCHEMA = {
   required: [
     "is_recipe", "title", "servings", "prep_min", "cook_min", "total_min",
     "ingredients", "steps", "notes", "suggested_chapter", "tags", "serving_suggestions",
+    "origin_country", "origin_label",
   ],
   properties: {
     is_recipe: { type: "boolean" },
@@ -78,8 +80,14 @@ const RECIPE_SCHEMA = {
     tags: { type: "array", items: { type: "string" } },
     serving_suggestions: { type: "array", items: { type: "string" } },
     notes: nullableString,
+    origin_country: nullableString,
+    origin_label: nullableString,
   },
 } as const;
+
+// Where the dish is from (the cooking passport). Added to every prompt that reads a recipe.
+const ORIGIN_RULE = `- origin_country: where the dish is from, as a two-letter ISO 3166-1 code (e.g. "MA" for Morocco, "CN" for China). For fusion or family home dishes, pick the closest honest origin: e.g. pancakes a Canadian family makes: "CA"; General Tso's chicken: "US", because it's Chinese-American. null only if there's truly no way to tell.
+- origin_label: how to say where it's from, in a few words: usually just the country's name ("Morocco"); with the region when it matters for the dish ("Sichuan, China", "Provence, France"); or the style for a fusion dish ("Chinese-American", "Tex-Mex"). null when origin_country is null.`;
 
 const SYSTEM_PROMPT = `You turn recipe web pages into clean, structured entries for a family cookbook.
 
@@ -94,6 +102,7 @@ Rules:
 - tags: 3 to 6 short lowercase tags (cuisine, main ingredient, occasion, diet).
 - serving_suggestions: 2 to 4 short ideas for what to serve alongside.
 - Leave out footnote references such as "(Note 1)" or "(see note 2)" everywhere; the reader won't have the source's notes.
+${ORIGIN_RULE}
 - If the content is not a recipe, set is_recipe to false and leave the lists empty.`;
 
 // ───────────── Photos of a recipe (printed, cookbook or handwritten) ─────────────
@@ -167,6 +176,7 @@ Rules:
   - for the title, servings, times or notes: an entry in "uncertain" with that field and a note.
   - a unit written as a single letter T or t (capital T means tablespoon, small t means teaspoon): copy the letter exactly as written in "unit". If you can't tell whether it is a capital or a small letter, mark "unit" unsure with the note "Capital T (tbsp) or small t (tsp)?".
   Mark only real doubts about reading the page — not things you are confident about, and not whether the recipe itself is sensible. Mark each doubt once, on the ingredient or step it belongs to.
+${ORIGIN_RULE}
 - If the photos don't show a recipe, set is_recipe to false and leave the lists empty.`;
 
 // ───────────── PDFs (text or scanned; one recipe or a whole family book) ─────────────
@@ -251,6 +261,7 @@ Rules:
 - serving_suggestions: 2 to 4 short ideas for what to serve alongside.
 - Leave out footnote references such as "(Note 1)".
 - Marking doubts (mostly for scanned or faded pages): wherever you are not sure you read a word or number correctly, give your best reading and mark it — on that ingredient: the unsure parts in "unsure" and a short "unsure_note" (otherwise [] and null); on that step: "unsure_note" (otherwise null); for the title, servings, times or notes: an entry in "uncertain". Mark only real doubts about reading the page. Clearly printed text needs no marks. A unit written as a single letter T or t: copy the letter exactly (capital T is tablespoon, small t is teaspoon); if you can't tell capital from small, mark "unit" unsure with the note "Capital T (tbsp) or small t (tsp)?".
+${ORIGIN_RULE}
 - If those pages don't hold that recipe, set is_recipe to false and leave the lists empty.`;
 
 function checkPdfPath(raw: unknown): string {
@@ -740,4 +751,9 @@ function tidy(out: Record<string, unknown>, chapterNames: string[]) {
     if (out.suggested_chapter && !chapterNames.includes(out.suggested_chapter as string)) {
       out.suggested_chapter = null;
     }
+    // Only a country the app knows; the label falls back to its name.
+    const country = countryByCode(typeof out.origin_country === "string" ? out.origin_country.trim() : null);
+    out.origin_country = country?.code ?? null;
+    const label = typeof out.origin_label === "string" ? out.origin_label.trim().slice(0, 60) : "";
+    out.origin_label = country ? label || country.name : null;
 }

@@ -4,6 +4,8 @@ import { callReader, SOURCES_BUCKET } from "./recipeScans";
 import type { Box } from "./pdfImages";
 import type { Extraction, Ingredient, Step } from "./types";
 import { tidyExtraction, tidyIngredients } from "./units";
+import { askOrigin } from "../features/passport/api";
+import { countryByCode } from "../features/passport/countries";
 
 /*
  * Adding recipes from a PDF: a single recipe, or a whole family book.
@@ -80,6 +82,8 @@ export interface DraftToSave {
   tags: string[];
   notes: string;
   chapter_id: string;
+  origin_country?: string | null;
+  origin_label?: string;
 }
 
 /** A draft straight from what Claude read (for "Save all that look right"). */
@@ -95,6 +99,8 @@ export function draftFrom(x: Extraction, chapterId: string): DraftToSave {
     tags: x.tags ?? [],
     notes: x.notes ?? "",
     chapter_id: chapterId,
+    origin_country: x.origin_country ?? null,
+    origin_label: x.origin_label ?? "",
   };
 }
 
@@ -123,10 +129,12 @@ export async function saveImported(
       steps: d.steps.filter((s) => s.text.trim()).map((s, i) => ({ ...s, n: i + 1 })),
       tags: d.tags,
       notes: d.notes.trim() || null,
+      ...originRow(d),
       created_by: profile.id,
     })
     .select("id")
     .single();
+  if (recipe && d.origin_country) void askOrigin(recipe.id, "fact"); // its fun fact, in the background
   if (error || !recipe) throw new PhotoError(`Couldn't save “${d.title}”: ${error?.message ?? "unknown error"}`, `${error?.code ?? ""} ${error?.details ?? ""}`);
 
   const warnings: string[] = [];
@@ -142,6 +150,12 @@ export async function saveImported(
     }
   }
   return { id: recipe.id, warning: warnings.length ? `Saved, but ${warnings.join(" and ")}.` : undefined };
+}
+
+/** Where an imported recipe is from (a known country only; the label falls back to its name). */
+export function originRow(d: { origin_country?: string | null; origin_label?: string }) {
+  const c = countryByCode(d.origin_country);
+  return { origin_country: c?.code ?? null, origin_label: c ? d.origin_label?.trim().slice(0, 60) || c.name : null };
 }
 
 /** The recipe_sources row for a recipe read from a PDF. */

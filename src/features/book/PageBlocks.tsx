@@ -7,6 +7,7 @@ import { EditLink } from "./EditLink";
 import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
+import { OriginBadge, WeMadeItButton } from "../passport/Origin";
 
 /*
  * The pieces a tablet/laptop book page is made of. Spacing uses padding only (no margins),
@@ -81,10 +82,11 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
       );
     case "cook":
       return (
-        <div className="pt-5">
+        <div className="flex flex-wrap items-center gap-3 pt-5">
           <Link to={`/cook/${recipe.id}`} className="btn-cook">
             Start cooking
           </Link>
+          <WeMadeItButton key={recipe.id} recipe={recipe} />
         </div>
       );
     case "blank":
@@ -145,7 +147,8 @@ function Header({ recipe }: { recipe: BookRecipe }) {
           {recipe.variation_name ?? "Original"}
         </span>
         <span className="rounded-full border border-dashed border-rule px-3 py-1 text-ink-soft">Variations coming soon</span>
-        <span className="ml-auto flex gap-2">
+        <span className="ml-auto flex flex-wrap justify-end gap-2">
+          <OriginBadge key={recipe.id} recipe={recipe} />
           <OriginalLink recipe={recipe} />
           <EditLink recipeId={recipe.id} title={recipe.title} />
         </span>

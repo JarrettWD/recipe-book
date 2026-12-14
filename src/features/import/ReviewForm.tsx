@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import type { Chapter, Extraction, Ingredient, Step } from "../../lib/types";
 import { ChapterPicker } from "../../components/ChapterPicker";
 import { PhotoViewer } from "../../components/PhotoViewer";
+import { OriginFields } from "../passport/OriginFields";
 
 /** Notes on fields Claude wasn't sure about, by field name ("title", "qty", "text" …). */
 type Flags = Record<string, string>;
@@ -19,6 +20,9 @@ export interface Draft {
   tags: string[];
   notes: string;
   chapter_id: string;
+  /** Where the dish is from (cooking passport) */
+  origin_country: string | null;
+  origin_label: string;
 }
 
 interface Props {
@@ -55,6 +59,8 @@ export function ReviewForm({ extraction, sourceUrl, photos, pdf, heading, saveLa
     notes: extraction.notes ?? "",
     // Left empty on purpose: choosing the chapter is a required step, even when one is suggested.
     chapter_id: "",
+    origin_country: extraction.origin_country ?? null,
+    origin_label: extraction.origin_label ?? "",
   });
   const [tagText, setTagText] = useState((extraction.tags ?? []).join(", "));
 
@@ -249,6 +255,10 @@ export function ReviewForm({ extraction, sourceUrl, photos, pdf, heading, saveLa
           <div>
             <label className="label" htmlFor="tags">Tags (comma separated)</label>
             <input id="tags" className="field" value={tagText} onChange={(e) => setTagText(e.target.value)} />
+          <div className="mt-5">
+            <OriginFields country={d.origin_country} label={d.origin_label}
+              onChange={(country, label) => setD((prev) => ({ ...prev, origin_country: country, origin_label: label }))} />
+          </div>
           </div>
         </section>
 

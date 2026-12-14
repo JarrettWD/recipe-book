@@ -83,6 +83,29 @@
 .pop-in { animation: pop-in 0.35s ease-out both; }
 @keyframes wheel-glow { 0%, 100% { opacity: 0; } 50% { opacity: 0.45; } }
 .wheel-glow { animation: wheel-glow 0.9s ease-in-out 2; }
+/* ───────── Cooking passport ───────── */
+.stamp { transform: rotate(var(--tilt, 0deg)); mix-blend-mode: multiply; }
+@keyframes stamp-in {
+  0% { transform: scale(1.9) rotate(calc(var(--tilt, 0deg) - 14deg)); opacity: 0; }
+  55% { transform: scale(0.93) rotate(var(--tilt, 0deg)); opacity: 1; }
+  75% { transform: scale(1.04) rotate(var(--tilt, 0deg)); }
+  100% { transform: scale(1) rotate(var(--tilt, 0deg)); }
+}
+.stamp-in { animation: stamp-in 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) 0.15s both; }
+@keyframes map-pulse {
+  0% { transform: scale(0.5); opacity: 0.55; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+.map-pulse { transform-box: fill-box; transform-origin: center; animation: map-pulse 1.6s ease-out infinite; }
+/* Faint lines like a passport page */
+.passport-page {
+  background-color: #fbf6ea;
+  background-image: repeating-linear-gradient(135deg, rgba(30, 111, 168, 0.045) 0 2px, transparent 2px 14px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .stamp-in, .map-pulse { animation: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .confetti, .pop-in { animation: none; }
   .confetti { display: none; }

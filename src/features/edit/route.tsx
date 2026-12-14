@@ -12,6 +12,9 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RatingsProvider } from "../ratings/RatingsProvider";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 import { tidyIngredients } from "../../lib/units";
+import { OriginFields } from "../passport/OriginFields";
+import { askOrigin } from "../passport/api";
+import { countryByCode } from "../passport/countries";
 
 /*
  * Edit screen for one recipe: details, chapter, ingredients and method (add / remove / reorder),
@@ -78,6 +81,8 @@ interface Draft {
   steps: Keyed<Step>[];
   notes: string;
   tags: string;
+  origin_country: string | null;
+  origin_label: string;
 }
 
 const toNum = (v: string): number | null => (v.trim() === "" ? null : Math.max(0, Math.round(Number(v))) || null);
@@ -95,6 +100,8 @@ function draftFrom(r: RecipeRow, chapters: Chapter[]): Draft {
     steps: (r.steps ?? []).map(keyed),
     notes: r.notes ?? "",
     tags: (r.tags ?? []).join(", "),
+    origin_country: countryByCode(r.origin_country)?.code ?? null,
+    origin_label: r.origin_label ?? "",
   };
 }
 
@@ -117,6 +124,8 @@ function toRow(d: Draft) {
       .map((s, i) => ({ ...s, n: i + 1, text: s.text.trim() })),
     notes: d.notes.trim() || null,
     tags: d.tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
+    origin_country: d.origin_country,
+    origin_label: d.origin_country ? d.origin_label.trim() || countryByCode(d.origin_country)?.name || null : null,
   };
 }
 
@@ -170,12 +179,20 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
     }
     const row = toRow(d);
     if (!row.title) return setError("The recipe needs a title.");
+    // A new origin: the old fun fact goes, and a new one is looked up after saving.
+    const newOrigin = row.origin_country !== (recipe.origin_country ?? null) || row.origin_label !== (recipe.origin_label ?? null);
     setSaving(true);
     setError(null);
     // .select().single() fails if no row was updated, e.g. when not allowed.
-    const { error } = await supabase.from("recipes").update(row).eq("id", recipe.id).select("id").single();
+    const { error } = await supabase
+      .from("recipes")
+      .update(newOrigin ? { ...row, origin_fact: null, origin_fact_source: null } : row)
+      .eq("id", recipe.id)
+      .select("id")
+      .single();
     setSaving(false);
     if (error) return setError(`Couldn't save: ${error.message}`);
+    if (newOrigin && row.origin_country) void askOrigin(recipe.id, "fact");
     leaving.current = true;
     navigate(`/book/${recipe.id}`);
   }
@@ -273,6 +290,8 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
           <input id="tags" className="field" placeholder="chicken, quick, kids" value={d.tags}
             onChange={(e) => set("tags", e.target.value)} />
         </div>
+        <OriginFields country={d.origin_country} label={d.origin_label}
+          onChange={(country, label) => setD((prev) => ({ ...prev, origin_country: country, origin_label: label }))} />
       </Section>
 
       {/* "Our result" photo: saved straight away, separately from the Save button */}

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate, useNavigate } from "react-router";
+import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import type { Profile } from "../../lib/types";
 import { planMeal } from "../plan/api";
 import { DayChooser } from "../plan/Sheet";
 import { addDays, dayLabel, iso, weekDays, weekFrom } from "../plan/week";
+import { countryByCode, flagOf } from "../passport/countries";
 
 /*
  * "Try something new": 3 recipes from well-known recipe sites, picked by Claude (with web search) for what the
@@ -13,6 +14,7 @@ import { addDays, dayLabel, iso, weekDays, weekFrom } from "../plan/week";
  * - Owner/Editor: Add to book (the link importer), Add to this week (a typed dish on a day), Not for us, Open.
  * - Kid: Not for us and Open recipe (and they can search, within the household's daily limit).
  * - Viewer: not here.
+ * From the passport's "Where should we go next?", ?country=PE looks for dishes from that country.
  */
 
 type Idea = { title: string; url: string; site: string; why: string; image: string | null };
@@ -35,6 +37,8 @@ const tz = () => {
 function Ideas({ me }: { me: Profile }) {
   const editor = canEdit(me);
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const place = countryByCode(params.get("country"));
   const [sets, setSets] = useState<IdeaSet[] | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [left, setLeft] = useState<{ used: number; limit: number } | null>(null);
@@ -77,7 +81,7 @@ function Ideas({ me }: { me: Profile }) {
     setError(null);
     setSeconds(0);
     setSearching(Date.now());
-    const { data, error } = await supabase.functions.invoke<{ set: IdeaSet; used: number; limit: number }>("recipe-ideas", { body: { tz: tz() } });
+    const { data, error } = await supabase.functions.invoke<{ set: IdeaSet; used: number; limit: number }>("recipe-ideas", { body: { tz: tz(), country: place?.code } });
     setSearching(null);
     if (error) {
       let message = error.message;
@@ -170,9 +174,19 @@ function Ideas({ me }: { me: Profile }) {
         Three new recipes from well-known recipe sites, picked for what your family loves. Nothing from the book or the Dungeon, and nothing anyone won't eat.
       </p>
 
+      {place && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-[#FFD23F] bg-[#FFF8DC] p-3">
+          <p className="min-w-0 flex-1 text-lg">
+            ✈️ Looking for dishes from <strong>{place.name} <span aria-hidden>{flagOf(place.code)}</span></strong>, for your passports.
+          </p>
+          <button type="button" onClick={() => setParams({}, { replace: true })} className="tap h-12 rounded-full border-2 border-ink/15 bg-white px-4 font-semibold hover:bg-paper-deep">
+            Any country
+          </button>
+        </div>
+      )}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <button type="button" className="btn-primary h-14 w-full px-6 text-lg sm:w-auto" disabled={searching !== null || remaining === 0} onClick={() => void search()}>
-          {searching !== null ? "Searching…" : latest ? "✨ Find 3 more" : "✨ Find 3 new recipes"}
+          {searching !== null ? "Searching…" : place ? `✨ Find 3 recipes from ${place.name}` : latest ? "✨ Find 3 more" : "✨ Find 3 new recipes"}
         </button>
         {left && (
           <p className="text-ink-soft" aria-live="polite">

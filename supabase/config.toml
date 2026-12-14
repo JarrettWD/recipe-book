@@ -27,3 +27,6 @@ verify_jwt = false
 [functions.recipe-ideas]
 # Checks the caller's session itself and allows only Owner, Editor and Kids.
 verify_jwt = false
+[functions.recipe-origin]
+# Checks the caller's session itself and allows only Owner and Editor.
+verify_jwt = false

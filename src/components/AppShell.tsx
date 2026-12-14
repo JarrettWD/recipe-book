@@ -63,6 +63,15 @@ export function AppShell() {
                 <span className="hidden whitespace-nowrap md:inline">This week</span>
               </NavLink>
             )}
+            <NavLink to="/passport" className={tab} aria-label="Passport" title="Our cooking passports">
+              {/* Phones and tablets: a little passport booklet with a globe */}
+              <svg aria-hidden viewBox="0 0 24 24" className="size-6 lg:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                <rect x="5" y="3" width="14" height="18" rx="2" />
+                <circle cx="12" cy="10.5" r="3.6" />
+                <path d="M8.4 10.5h7.2M12 6.9c1.4 1.9 1.4 5.3 0 7.2M12 6.9c-1.4 1.9-1.4 5.3 0 7.2M9 17.5h6" />
+              </svg>
+              <span className="hidden lg:inline">Passport</span>
+            </NavLink>
             {canEdit(profile) && (
               <NavLink to="/import" className={tab} aria-label="Import" title="Import a recipe">
                 {/* Phones: a page with a plus, so everything fits */}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RatingsProvider } from "../ratings/RatingsProvider";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { AskMooseButton } from "../moose/AskMoose";
+import { WeMadeItButton } from "../passport/Origin";
 import { CustomTimerButton, HeadsUpToggle, PushOffer, PushStatus, StepTimerButtons, TimerAlerts, TimerBar } from "./CookTimers";
 import { startPushSync } from "./push";
 import { useNow, useTimers } from "./timers";
@@ -161,7 +162,8 @@ export function Component() {
             </ol>
           </section>
 
-          <Link to={`/book/${recipe.id}`} className="btn-cook mt-12 w-full text-xl">
+          <WeMadeItButton recipe={recipe} className="mt-12 w-full text-xl" />
+          <Link to={`/book/${recipe.id}`} className="btn-cook mt-4 w-full text-xl">
             Done cooking
           </Link>
         </main>

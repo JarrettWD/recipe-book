@@ -7,6 +7,7 @@ import { EditLink } from "./EditLink";
 import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
+import { OriginBadge, WeMadeItButton } from "../passport/Origin";
 
 interface Props {
   recipe: BookRecipe;
@@ -32,7 +33,10 @@ export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients
       </div>
 
       <h2 className="mt-2 text-[2rem] leading-tight font-semibold text-balance sm:text-[2.5rem] short:text-[2rem]">{recipe.title}</h2>
-      <OriginalLink recipe={recipe} className="mt-3 self-start" />
+      <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
+        <OriginBadge key={recipe.id} recipe={recipe} />
+        <OriginalLink recipe={recipe} />
+      </div>
 
       {/* Meta strip */}
       <dl className="mt-5 grid grid-cols-4 divide-x divide-rule rounded-xl border border-rule bg-paper-deep/50 text-center">
@@ -107,11 +111,14 @@ export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients
         <FamilyRatings recipeId={recipe.id} recipe={recipe} />
       </div>
 
-      {showCookButton && (
-        <Link to={`/cook/${recipe.id}`} className="btn-cook mt-6 self-start">
-          Start cooking
-        </Link>
-      )}
+      <div className="mt-6 flex flex-wrap items-center gap-3 empty:hidden">
+        {showCookButton && (
+          <Link to={`/cook/${recipe.id}`} className="btn-cook">
+            Start cooking
+          </Link>
+        )}
+        <WeMadeItButton key={recipe.id} recipe={recipe} />
+      </div>
 
       <p className="mt-auto pt-6 text-center font-display text-sm text-ink-soft">— {pageNumber} —</p>
     </article>

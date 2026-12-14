@@ -18,6 +18,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 // The app's own taste matcher ("Peppers" = bell peppers, not black pepper; hidden allergens), so both agree.
 import { someoneWontEat, type TasteProfile } from "../../../src/features/tastes/match.ts";
+import { countryByCode } from "../../../src/features/passport/countries.ts";
 
 // Same model as Ask Moose and the recipe reader.
 const MODEL = "claude-sonnet-5-5";
@@ -141,6 +142,8 @@ function prompt(opts: {
   dungeon: string[];
   dismissed: string[];
   recent: string[];
+  /** "Where should we go next?" on the passport: dishes from this country only. */
+  country?: string;
 }): string {
   const list = (xs: string[]) => (xs.length ? xs.join(", ") : "none");
   const tastes = opts.tastes
@@ -173,7 +176,9 @@ ${list(opts.recent)}
 
 Your task:
 1. Use web search to find real, specific recipe pages on well-known recipe sites. Search a few times with different ideas.
-2. Pick 6 candidates that share the style, flavours or effort level of what they love, but are clearly different dishes (not a variation of a recipe they already have). Mix it up: not 5 of the same cuisine.
+${opts.country
+    ? `2. This time they want to taste ${opts.country}: pick 6 candidates that are real dishes from ${opts.country} (home cooking people eat there, not just "inspired by"), as close as you can to the flavours and effort level they love, and clearly different from recipes they already have. Recipe sites have fewer dishes from one country, so use all your searches, each for a different well-known dish from ${opts.country} (e.g. "<dish name> recipe").`
+    : "2. Pick 6 candidates that share the style, flavours or effort level of what they love, but are clearly different dishes (not a variation of a recipe they already have). Mix it up: not 5 of the same cuisine."}
 3. Never pick anything with an ingredient on anyone's WON'T EAT or ALLERGIES list, including hidden sources (fish sauce, Worcestershire and Caesar dressing contain fish; soy sauce and most breadcrumbs contain gluten; pesto contains nuts; mayonnaise contains egg). Prefer dinners a family with kids would enjoy on a weeknight.
 4. Only use links you actually found in your search results, to a single recipe's page (not a list, category or video page).
 
@@ -201,6 +206,7 @@ Deno.serve(async (req) => {
     if (!["owner", "editor", "kid"].includes(me.role)) throw new HttpError(403, "Finding new recipes is for the family's cooks and kids.");
     const hh = me.household_id as string;
     const body = await req.json().catch(() => ({}));
+    const place = typeof body.country === "string" ? countryByCode(body.country) : undefined;
 
     const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
@@ -274,6 +280,7 @@ Deno.serve(async (req) => {
           dungeon: recipes.filter((r) => r.dungeon_at).map((r) => (r.dungeon_reason ? `${r.title} (${r.dungeon_reason})` : r.title)),
           dismissed: dismissed.map((d) => d.title),
           recent: recent.map((i) => i.title),
+          country: place?.name,
         }),
       },
     ];
@@ -285,7 +292,8 @@ Deno.serve(async (req) => {
           max_tokens: 8000,
           betas: ["server-side-fallback-2026-07-01"],
           fallbacks: "default",
-          output_config: { effort: "low" },
+          // One country: recipe sites have fewer of its dishes, so Claude needs to search more.
+          output_config: { effort: place ? "medium" : "low" },
           tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 6, allowed_domains: SITES }],
           messages,
         } as Parameters<typeof client.beta.messages.create>[0]);

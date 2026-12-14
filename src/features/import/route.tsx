@@ -9,7 +9,8 @@ import { PhotoError } from "../../lib/photos";
 import { MAX_SCANS, readRecipeFromPhotos, uploadRecipePhotos, type Scan, type ScanProgress } from "../../lib/recipeScans";
 import { copyText } from "../../lib/copyText";
 import { PdfImport, FamilyTick } from "./PdfImport";
-import { isPdf, MAX_PDF_MB } from "../../lib/pdfImport";
+import { isPdf, MAX_PDF_MB, originRow } from "../../lib/pdfImport";
+import { askOrigin } from "../passport/api";
 import { tidyExtraction, tidyIngredients } from "../../lib/units";
 import { takeShared } from "../../lib/shared";
 
@@ -239,6 +240,7 @@ export function Component() {
         steps: draft.steps.filter((s) => s.text.trim()).map((s, i) => ({ ...s, n: i + 1 })),
         tags: draft.tags,
         notes: draft.notes.trim() || null,
+        ...originRow(draft),
         created_by: profile.id,
       })
       .select("id")
@@ -248,6 +250,7 @@ export function Component() {
       setError(`Couldn't save the recipe: ${recipeErr?.message ?? "unknown error"}`);
       return;
     }
+    if (draft.origin_country) void askOrigin(recipe.id, "fact"); // its fun fact, in the background
     // Keep where it came from: the link, or every photo of the original card (in order).
     const rows: Record<string, unknown>[] =
       origin.kind === "url"

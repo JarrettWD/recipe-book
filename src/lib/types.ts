@@ -26,6 +26,9 @@ export interface Extraction {
   tags: string[];
   serving_suggestions: string[];
   extraction_method?: "json-ld" | "page-text" | "photo" | "pdf";
+  /** Where the dish is from: a two-letter country code and how to say it ("Sichuan, China") */
+  origin_country?: string | null;
+  origin_label?: string | null;
   /** Photos only: fields Claude wasn't sure it read correctly, e.g. { field: "ingredients.2.qty", note: "Could be 1/2 or 1/4" }
    *  (lists count from 0). */
   uncertain?: { field: string; note: string }[];
@@ -80,6 +83,12 @@ export interface RecipeRow {
   /** "Our result" photo: its place in the recipe-photos bucket, and when it was taken (or added). */
   hero_image_path?: string | null;
   hero_image_at?: string | null;
+  /** Where the dish is from (cooking passport): a two-letter country code, how to say it ("Sichuan, China"),
+   *  and one kid-friendly fun fact with the page it was checked against. */
+  origin_country?: string | null;
+  origin_label?: string | null;
+  origin_fact?: string | null;
+  origin_fact_source?: string | null;
 }
 
 export interface BookRecipe extends RecipeRow {

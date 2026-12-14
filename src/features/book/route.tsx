@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { useLayout, useShortScreen, useTwoColumnIngredients } from "../../lib/useMediaQuery";
 import type { BookRecipe, Chapter } from "../../lib/types";
-import { ChapterChips, ChapterEdgeTabs } from "./ChapterTabs";
+import { ArrangeToggle, ChapterChips, ChapterEdgeTabs, type Arrangement, type Section } from "./ChapterTabs";
+import { CONTINENTS, countryByCode, flagOf } from "../passport/countries";
 import { PaginatedBook, type PaginatedBookHandle } from "./PaginatedBook";
 import { PhonePager, type PagerHandle } from "./PhonePager";
 import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
@@ -26,6 +27,70 @@ export function Component() {
 const bookOrder = (a: BookRecipe, b: BookRecipe) =>
   (a.chapters?.sort_order ?? 999) - (b.chapters?.sort_order ?? 999) || a.title.localeCompare(b.title);
 
+// ───────────── Cuisine view ─────────────
+const ARRANGE_KEY = "book-arrangement";
+const savedArrangement = (): Arrangement => {
+  try {
+    return localStorage.getItem(ARRANGE_KEY) === "cuisine" ? "cuisine" : "chapters";
+  } catch {
+    return "chapters";
+  }
+};
+const CONTINENT_COLOURS: Record<string, string> = {
+  Africa: "#E8A33D", Asia: "#C2185B", Europe: "#1E6FA8", "North America": "#2F7D5B", Oceania: "#0B7285", "South America": "#7B3FC4",
+};
+const AROUND = "#C9B48D";
+
+/** A country's divider page, as an entry in the book's list (it's not a recipe). */
+function divider(key: string, title: string, country: string | null, continent: string | null, recipes: BookRecipe[]): BookRecipe {
+  return {
+    id: `divider-${key}`, household_id: "", chapter_id: null, title, description: null, servings: null, prep_min: null,
+    cook_min: null, total_min: null, ingredients: [], steps: [], notes: null, tags: [], created_at: "", chapters: null,
+    family_notes: [], divider: { country, continent, titles: recipes.map((r) => r.title) },
+  };
+}
+
+/**
+ * Cuisine view: Family Favourites first (as in the Chapters view), then each continent and its countries
+ * (A to Z), each country opening with its divider page, and "Around the world" (no origin yet) last.
+ */
+function byCuisine(own: BookRecipe[], favourites: BookRecipe[], fav: Chapter | undefined) {
+  const list: BookRecipe[] = [];
+  const sections: Section[] = [];
+  const sectionOf: string[] = [];
+  const add = (r: BookRecipe, section: string) => {
+    list.push(r);
+    sectionOf.push(section);
+  };
+  if (fav && favourites.length) {
+    sections.push({ id: fav.id, label: fav.name, colour: fav.colour, page: 0 });
+    favourites.forEach((r) => add(r, fav.id));
+  }
+  const byTitle = (a: BookRecipe, b: BookRecipe) => a.title.localeCompare(b.title);
+  for (const continent of CONTINENTS) {
+    const countries = new Map<string, BookRecipe[]>();
+    for (const r of own) {
+      const c = countryByCode(r.origin_country);
+      if (c?.continent === continent) countries.set(c.code, [...(countries.get(c.code) ?? []), r]);
+    }
+    const sorted = [...countries.entries()].sort(([a], [b]) => countryByCode(a)!.name.localeCompare(countryByCode(b)!.name));
+    for (const [code, rs] of sorted) {
+      const c = countryByCode(code)!;
+      rs.sort(byTitle);
+      sections.push({ id: `c-${code}`, label: `${flagOf(code)} ${c.name}`, colour: CONTINENT_COLOURS[continent], group: continent, page: list.length });
+      add(divider(code, c.name, code, continent, rs), `c-${code}`);
+      rs.forEach((r) => add(r, `c-${code}`));
+    }
+  }
+  const unknown = own.filter((r) => !countryByCode(r.origin_country)).sort(byTitle);
+  if (unknown.length) {
+    sections.push({ id: "c-around", label: "🌍 Around the world", colour: AROUND, group: "Everywhere else", page: list.length });
+    add(divider("around", "Around the world", null, null, unknown), "c-around");
+    unknown.forEach((r) => add(r, "c-around"));
+  }
+  return { list, sections, sectionOf };
+}
+
 function Book() {
   const { recipeId } = useParams();
   const { status: ratingsStatus, members, ratingsFor } = useRatings();
@@ -38,9 +103,12 @@ function Book() {
   const [error, setError] = useState<string | null>(null);
   // null until the reader turns a page: until then the page comes from the address (/book/:recipeId).
   const [turnedTo, setTurnedTo] = useState<number | null>(null);
-  const [startId] = useState(recipeId);
+  // The recipe to open at: from the address, or the one being read when the arrangement changes.
+  const [startId, setReopenAt] = useState<string | null | undefined>(recipeId);
   const bookRef = useRef<PaginatedBookHandle>(null);
   const pagerRef = useRef<PagerHandle>(null);
+  // Chapters or Cuisine: remembered on this device. Recipes keep their chapter either way.
+  const [arrangement, setArrangement] = useState<Arrangement>(savedArrangement);
 
   useEffect(() => {
     (async () => {
@@ -91,33 +159,38 @@ function Book() {
           .map((r) => r.id)
           .join(",")
       : "";
-  const recipes = useMemo(() => {
+  const arranged = useMemo(() => {
     if (!own) return null;
-    if (!fav || !favKey) return own;
-    const ids = new Set(favKey.split(","));
-    const copies: BookRecipe[] = own
-      .filter((r) => ids.has(r.id))
-      .map((r) => ({ ...r, chapter_id: fav.id, chapters: fav, favouriteCopy: { key: `fav-${r.id}`, homeChapter: r.chapters } }));
-    return [...own, ...copies].sort(bookOrder);
-  }, [own, fav, favKey]);
+    const ids = new Set(fav && favKey ? favKey.split(",") : []);
+    const copies: BookRecipe[] = fav
+      ? own
+          .filter((r) => ids.has(r.id))
+          .map((r) => ({ ...r, chapter_id: fav.id, chapters: fav, favouriteCopy: { key: `fav-${r.id}`, homeChapter: r.chapters } }))
+          .sort((a, b) => a.title.localeCompare(b.title))
+      : [];
+    if (arrangement === "cuisine") return byCuisine(own, copies, fav);
+    const list = [...own, ...copies].sort(bookOrder);
+    const sections: Section[] = chapters.map((c) => ({
+      id: c.id, label: c.name, colour: c.colour,
+      page: (() => {
+        const i = list.findIndex((r) => r.chapter_id === c.id);
+        return i < 0 ? undefined : i;
+      })(),
+    }));
+    return { list, sections, sectionOf: list.map((r) => r.chapter_id ?? "") };
+  }, [own, fav, favKey, arrangement, chapters]);
+  const recipes = arranged?.list ?? null;
 
   const index =
     turnedTo ?? Math.max(0, recipes?.findIndex((r) => r.id === startId && !r.favouriteCopy) ?? 0);
   const setIndex = setTurnedTo;
 
-  const firstPage = useMemo(() => {
-    const m = new Map<string, number>();
-    recipes?.forEach((r, i) => {
-      if (r.chapter_id && !m.has(r.chapter_id)) m.set(r.chapter_id, i);
-    });
-    return m;
-  }, [recipes]);
-
   const onPageChange = useCallback(
     (i: number) => {
       setIndex(i);
       const r = recipes?.[i];
-      if (r) navigate(`/book/${r.id}`, { replace: true });
+      // A divider page isn't a recipe: the address keeps the last recipe.
+      if (r && !r.divider) navigate(`/book/${r.id}`, { replace: true });
     },
     [recipes, navigate],
   );
@@ -154,9 +227,33 @@ function Book() {
     );
   }
 
-  const current = recipes[Math.min(index, recipes.length - 1)];
-  const activeChapterId = current?.chapter_id ?? null;
-  const tabProps = { chapters, firstPage, activeChapterId, onSelect: goTo };
+  const at = Math.min(index, recipes.length - 1);
+  const current = recipes[at];
+  const isRecipe = !!current && !current.divider;
+
+  /** Switch Chapters / Cuisine, staying on the same recipe. */
+  function arrange(a: Arrangement) {
+    if (a === arrangement) return;
+    try {
+      localStorage.setItem(ARRANGE_KEY, a);
+    } catch {
+      /* private browsing: just not remembered */
+    }
+    const id = current?.divider ? null : current?.id;
+    setArrangement(a);
+    // The new order is made on the next render; the book reopens at this recipe (or the start).
+    setTurnedTo(null);
+    if (id) navigate(`/book/${id}`, { replace: true });
+    setReopenAt(id ?? null);
+  }
+
+  const tabProps = {
+    sections: arranged!.sections,
+    activeId: arranged!.sectionOf[at] ?? null,
+    onSelect: goTo,
+    label: arrangement === "cuisine" ? "Countries" : "Chapters",
+  };
+  const toggle = <ArrangeToggle value={arrangement} onChange={arrange} stacked={layout === "wide"} />;
 
   // An arrow function made after the checks above, so TypeScript knows `recipes` is loaded here.
   const view = () => {
@@ -164,15 +261,17 @@ function Book() {
     return (
       // Short screens: nothing here has a fixed height — the page scrolls and the chips scroll away.
       <div className="flex h-full min-h-0 flex-1 flex-col short:h-auto short:flex-none">
-        <ChapterChips {...tabProps} />
+        <ChapterChips {...tabProps} lead={toggle} />
         <div className="relative min-h-0 flex-1 short:flex-none">
-          <PhonePager ref={pagerRef} recipes={recipes} startIndex={index} onPageChange={onPageChange} short={short} />
+          <PhonePager key={arrangement} ref={pagerRef} recipes={recipes} startIndex={index} onPageChange={onPageChange} short={short} />
         </div>
         {/* Short screens: a small floating flame button instead of the full-width bar */}
         <div className="fixed right-[max(0.75rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 hidden items-center gap-2 short:flex">
           <span className="rounded-full bg-paper/90 px-2 py-0.5 text-xs text-ink-soft shadow-sm" aria-live="polite">
             {index + 1} / {recipes.length}
           </span>
+          {isRecipe && (
+            <>
           <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="fab" onNoteSaved={noteSaved} />
           <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="fab" onNoteSaved={noteSaved} />
           <Link
@@ -185,13 +284,21 @@ function Book() {
               <path d="M12.3 2.1c.5 2.6-.6 4.3-1.9 5.9-1.4 1.7-2.9 3.4-2.9 6.1a5.5 5.5 0 0 0 11 0c0-2.2-1-4.2-2.5-5.7.1 1.4-.3 2.7-1.3 3.4.3-2.8-.6-6.6-2.4-9.7Zm-.4 18a2.6 2.6 0 0 1-2.6-2.6c0-1.6 1.1-2.4 2-3.5.3 1 1 1.6 1.7 2 .8.5 1.5 1 1.5 1.9a2.6 2.6 0 0 1-2.6 2.2Z" />
             </svg>
           </Link>
+            </>
+          )}
         </div>
         <div className="sticky bottom-0 z-20 flex items-center gap-3 border-t border-rule bg-paper/95 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur short:hidden">
-          <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="bar" onNoteSaved={noteSaved} />
-          <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="bar" onNoteSaved={noteSaved} />
-          <Link to={`/cook/${current.id}`} className="btn-cook flex-1">
-            Start cooking
-          </Link>
+          {isRecipe ? (
+            <>
+              <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="bar" onNoteSaved={noteSaved} />
+              <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="bar" onNoteSaved={noteSaved} />
+              <Link to={`/cook/${current.id}`} className="btn-cook flex-1">
+                Start cooking
+              </Link>
+            </>
+          ) : (
+            <p className="flex min-h-14 flex-1 items-center text-lg font-semibold">Swipe to see the recipes →</p>
+          )}
           <span className="shrink-0 text-sm text-ink-soft" aria-live={short ? "off" : "polite"}>
             {index + 1} / {recipes.length}
           </span>
@@ -202,20 +309,21 @@ function Book() {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-[#ECE2CE]">
-      {layout === "tablet" && <ChapterChips {...tabProps} />}
+      {layout === "tablet" && <ChapterChips {...tabProps} lead={toggle} />}
       <div className="flex min-h-0 flex-1">
         <PaginatedBook
+          key={arrangement}
           ref={bookRef}
           recipes={recipes}
           mode={layout === "wide" ? "spread" : "single"}
           startRecipe={index}
           onRecipeChange={onPageChange}
           twoColumnIngredients={twoColumns}
-          rail={layout === "wide" ? <ChapterEdgeTabs {...tabProps} /> : undefined}
+          rail={layout === "wide" ? <ChapterEdgeTabs {...tabProps} lead={toggle} /> : undefined}
         />
       </div>
-      {current && <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
-      {current && <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
+      {isRecipe && <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
+      {isRecipe && <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
     </div>
   );
   };

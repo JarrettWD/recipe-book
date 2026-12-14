@@ -96,6 +96,9 @@ export interface BookRecipe extends RecipeRow {
   family_notes: FamilyNote[];
   /** Set on the extra copy shown in Family Favourites: a unique key, and the recipe's own chapter. */
   favouriteCopy?: { key: string; homeChapter: Chapter | null };
+  /** Cuisine view only: not a recipe but a country's divider page (country null = "Around the world"),
+   *  with the titles of the recipes that follow it. */
+  divider?: { country: string | null; continent: string | null; titles: string[] };
   /** Link to show the "Our result" photo (private bucket, so it's a signed link). */
   heroUrl?: string;
   /** Where it came from (link, or photos of the original card). */

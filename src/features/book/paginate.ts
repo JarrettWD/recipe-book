@@ -18,7 +18,10 @@ export type Block =
   | { kind: "ratings" }
   | { kind: "cook" }
   | { kind: "running" }
-  | { kind: "blank" };
+  | { kind: "blank" }
+  /** Cuisine view: a country's divider page (flag, map, count) and its list of recipes */
+  | { kind: "divider" }
+  | { kind: "dividerList" };
 
 export interface BookPage {
   recipeIndex: number;
@@ -69,6 +72,7 @@ export function noteItems(r: BookRecipe): NoteItem[] {
 
 /** Every block a recipe can use, so the measurer can size them all. */
 export function allBlocks(r: BookRecipe): Block[] {
+  if (r.divider) return [{ kind: "divider" }, { kind: "dividerList" }];
   return [
     { kind: "header" },
     { kind: "running" },
@@ -111,6 +115,15 @@ export function paginate(
   const turns = (n: number) => (mode === "spread" ? Math.ceil(n / 2) : n);
 
   recipes.forEach((r, ri) => {
+    // A divider: one page, or in a spread the hero on the left and its list on the right.
+    if (r.divider) {
+      const hero: Block = { kind: "divider" };
+      const list: Block = { kind: "dividerList" };
+      const together = heightOf(blockKey(ri, hero)) + heightOf(blockKey(ri, list)) <= available;
+      const blocks: Block[][] = mode === "single" && together ? [[hero, list]] : [[hero], [list]];
+      blocks.forEach((b, pageInRecipe) => out.push({ recipeIndex: ri, pageInRecipe, blocks: b }));
+      return;
+    }
     let pages = layoutRecipe(r, ri, ingColumns);
     if (ingColumns === 2) {
       const oneColumn = layoutRecipe(r, ri, 1);

@@ -8,6 +8,7 @@ import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
+import { DividerPage } from "./Divider";
 
 interface Props {
   recipe: BookRecipe;
@@ -19,7 +20,11 @@ interface Props {
 }
 
 /** One recipe rendered as a "Display mode" book page. */
-export function RecipePage({ recipe, pageNumber, showCookButton, wideIngredients }: Props) {
+export function RecipePage(props: Props) {
+  return props.recipe.divider ? <DividerPage recipe={props.recipe} /> : <Recipe {...props} />;
+}
+
+function Recipe({ recipe, pageNumber, showCookButton, wideIngredients }: Props) {
   const notes = recipe.family_notes ?? [];
 
   return (

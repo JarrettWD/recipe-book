@@ -8,6 +8,7 @@ import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
+import { DividerHero, DividerList } from "./Divider";
 
 /*
  * The pieces a tablet/laptop book page is made of. Spacing uses padding only (no margins),
@@ -89,6 +90,10 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
           <WeMadeItButton key={recipe.id} recipe={recipe} />
         </div>
       );
+    case "divider":
+      return <DividerHero recipe={recipe} />;
+    case "dividerList":
+      return <DividerList recipe={recipe} />;
     case "blank":
       return (
         <div className="grid h-full place-items-center text-center text-ink-soft/60">

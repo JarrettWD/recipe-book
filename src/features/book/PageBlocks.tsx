@@ -1,6 +1,9 @@
 import { Link } from "react-router";
 import type { BookRecipe } from "../../lib/types";
-import { ingredientLine, minutes } from "../../lib/format";
+import { minutes } from "../../lib/format";
+import { Amount, ItemText, MeasureBar, StepsNote } from "../measure/MeasureBar";
+import { useMeasured } from "../measure/store";
+import { frac } from "../measure/units";
 import { noteItems, type Block } from "./paginate";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 import { EditLink } from "./EditLink";
@@ -29,7 +32,16 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
     case "ingHeading":
       return <SectionHeading>{block.continued ? "Ingredients, continued" : "Ingredients"}</SectionHeading>;
     case "methodHeading":
-      return <SectionHeading>{block.continued ? "Method, continued" : "Method"}</SectionHeading>;
+      return block.continued ? (
+        <SectionHeading>Method, continued</SectionHeading>
+      ) : (
+        <div>
+          <SectionHeading>Method</SectionHeading>
+          <div className="empty:hidden">
+            <StepsNote recipe={recipe} />
+          </div>
+        </div>
+      );
     case "ing":
       return <IngredientRow recipe={recipe} i={block.i} />;
     case "ingCols":
@@ -44,17 +56,8 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
           ))}
         </div>
       );
-    case "step": {
-      const s = recipe.steps[block.i];
-      return (
-        <div className="flex gap-3 pt-4">
-          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent font-display text-base font-semibold text-paper">
-            {s.n}
-          </span>
-          <p className="pt-0.5 leading-relaxed">{s.text}</p>
-        </div>
-      );
-    }
+    case "step":
+      return <StepRow recipe={recipe} i={block.i} />;
     case "notesHeading":
       return (
         <div className={block.continued ? "pt-3" : "pt-7"}>
@@ -110,24 +113,41 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
 export const INGREDIENT_GRID = "grid-cols-2 gap-x-6";
 
 export function IngredientRow({ recipe, i, narrow }: { recipe: BookRecipe; i: number; narrow?: boolean }) {
-  const { amount, item, prep } = ingredientLine(recipe.ingredients[i]);
+  const m = useMeasured(recipe).line(i);
   if (narrow) {
     // In a column the amount runs inline so the words get the full column width.
     return (
       <p className="border-b border-dotted border-rule py-1.5 break-words">
-        {amount && <strong className="font-semibold text-accent">{amount} </strong>}
-        {item}
-        {prep && <span className="text-ink-soft">, {prep}</span>}
+        {m.amount && (
+          <strong className="font-semibold text-accent">
+            <Amount m={m} />{" "}
+          </strong>
+        )}
+        <ItemText m={m} />
       </p>
     );
   }
   return (
     <div className="flex gap-3 border-b border-dotted border-rule py-2">
-      <span className="w-24 shrink-0 font-semibold text-accent">{amount}</span>
-      <span className="min-w-0 break-words">
-        {item}
-        {prep && <span className="text-ink-soft">, {prep}</span>}
+      <span className="w-24 shrink-0 font-semibold text-accent">
+        <Amount m={m} />
       </span>
+      <span className="min-w-0 break-words">
+        <ItemText m={m} />
+      </span>
+    </div>
+  );
+}
+
+function StepRow({ recipe, i }: { recipe: BookRecipe; i: number }) {
+  const { text } = useMeasured(recipe);
+  const s = recipe.steps[i];
+  return (
+    <div className="flex gap-3 pt-4">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent font-display text-base font-semibold text-paper">
+        {s.n}
+      </span>
+      <p className="pt-0.5 leading-relaxed">{text(s.text)}</p>
     </div>
   );
 }
@@ -141,6 +161,7 @@ function SectionHeading({ children }: { children: string }) {
 }
 
 function Header({ recipe }: { recipe: BookRecipe }) {
+  const { servings } = useMeasured(recipe);
   return (
     <div>
       <ChapterLabel recipe={recipe} />
@@ -162,7 +183,7 @@ function Header({ recipe }: { recipe: BookRecipe }) {
       <div className="pt-4">
         <dl className="grid grid-cols-4 divide-x divide-rule rounded-xl border border-rule bg-paper-deep/50 text-center">
           {[
-            ["Serves", recipe.servings ? String(recipe.servings) : "—"],
+            ["Serves", servings ? frac(Math.round(servings * 2) / 2) : "—"],
             ["Prep", minutes(recipe.prep_min)],
             ["Cook", minutes(recipe.cook_min)],
             ["Total", minutes(recipe.total_min)],
@@ -173,6 +194,10 @@ function Header({ recipe }: { recipe: BookRecipe }) {
             </div>
           ))}
         </dl>
+      </div>
+
+      <div className="pt-3">
+        <MeasureBar recipe={recipe} />
       </div>
 
       <div className="pt-3 empty:hidden">

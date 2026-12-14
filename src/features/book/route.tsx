@@ -14,6 +14,7 @@ import { PhotoChange } from "./RecipePhoto";
 import { AskMooseButton } from "../moose/AskMoose";
 import { LeftoversButton } from "../moose/Leftovers";
 import type { FamilyNote } from "../../lib/types";
+import { keepScaleOnlyFor } from "../measure/store";
 
 export function Component() {
   return (
@@ -202,6 +203,12 @@ function Book() {
 
   // A search result opened while the book is already showing: turn to that recipe. (When the book
   // opens fresh, the address already says where to start.)
+  // Opening a different recipe puts any scaled recipe back to its own servings.
+  const currentId = recipes?.[Math.min(index, recipes.length - 1)]?.id;
+  useEffect(() => {
+    if (currentId && !currentId.startsWith("divider-")) keepScaleOnlyFor(currentId);
+  }, [currentId]);
+
   const location = useLocation();
   const jump = (location.state as { jump?: number } | null)?.jump;
   const goToRef = useRef(goTo);

@@ -3,6 +3,7 @@ import type { BookRecipe } from "../../lib/types";
 import { FlipBook, type BookSpec, type FlipBookHandle } from "./FlipBook";
 import { BlockView, INGREDIENT_GRID, IngredientRow, PaperPage } from "./PageBlocks";
 import { allBlocks, blockKey, colIngKey, paginate, type BookPage } from "./paginate";
+import { useMeasureKey } from "../measure/store";
 
 export interface PaginatedBookHandle {
   goToRecipe(recipeIndex: number): void;
@@ -54,6 +55,8 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
   const pageRef = useRef(0);
   const recipeRef = useRef(startRecipe);
   const lastInputs = useRef<unknown[] | null>(null);
+  // Scaling or switching units changes how long amounts are, so the pages are laid out again.
+  const measureKey = useMeasureKey();
 
   // 1. Watch the space the book can use.
   useLayoutEffect(() => {
@@ -92,7 +95,7 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
   //    column rule actually change (StrictMode's dev double-run is skipped here too).
   useLayoutEffect(() => {
     if (!size || !fontsReady || !measureRef.current || !availRef.current) return;
-    const inputs = [recipes, size.pageW, size.pageH, mode, twoColumnIngredients];
+    const inputs = [recipes, size.pageW, size.pageH, mode, twoColumnIngredients, measureKey];
     if (lastInputs.current && inputs.every((v, i) => v === lastInputs.current![i])) return;
     lastInputs.current = inputs;
 
@@ -120,7 +123,7 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
     });
     // `layout` is read only to find the current page; it must not trigger a re-layout itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recipes, size, mode, fontsReady, twoColumnIngredients]);
+  }, [recipes, size, mode, fontsReady, twoColumnIngredients, measureKey]);
 
   const firstPageOf = useCallback(
     (ri: number) => Math.max(0, pages?.findIndex((p) => p.recipeIndex === ri) ?? 0),

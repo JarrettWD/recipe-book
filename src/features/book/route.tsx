@@ -11,6 +11,7 @@ import { FAVOURITES_MIN_AVERAGE, favouritesChapter } from "../../lib/chapters";
 import { photoLinks } from "../../lib/photos";
 import { PhotoChange } from "./RecipePhoto";
 import { AskMooseButton } from "../moose/AskMoose";
+import { LeftoversButton } from "../moose/Leftovers";
 import type { FamilyNote } from "../../lib/types";
 
 export function Component() {
@@ -172,6 +173,7 @@ function Book() {
           <span className="rounded-full bg-paper/90 px-2 py-0.5 text-xs text-ink-soft shadow-sm" aria-live="polite">
             {index + 1} / {recipes.length}
           </span>
+          <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="fab" onNoteSaved={noteSaved} />
           <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="fab" onNoteSaved={noteSaved} />
           <Link
             to={`/cook/${current.id}`}
@@ -186,6 +188,7 @@ function Book() {
         </div>
         <div className="sticky bottom-0 z-20 flex items-center gap-3 border-t border-rule bg-paper/95 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur short:hidden">
           <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="bar" onNoteSaved={noteSaved} />
+          <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="bar" onNoteSaved={noteSaved} />
           <Link to={`/cook/${current.id}`} className="btn-cook flex-1">
             Start cooking
           </Link>
@@ -212,6 +215,7 @@ function Book() {
         />
       </div>
       {current && <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
+      {current && <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
     </div>
   );
   };

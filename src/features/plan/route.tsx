@@ -10,6 +10,7 @@ import { buildList } from "./shopping";
 import { changeDish, planMeal, useLive, type Dish, type PlanRecipe } from "./api";
 import { addDays, dayLabel, fromIso, iso, weekDays, weekFrom, weekLabel, weekName, weekSub } from "./week";
 import { DayChooser, Sheet } from "./Sheet";
+import { LeftoversSheet, type LeftoverOf } from "../moose/Leftovers";
 
 /*
  * "This week": dinner for each day, Monday to Sunday, with arrows (or a swipe) for other weeks.
@@ -59,6 +60,7 @@ function Planner({ me }: { me: Profile }) {
   const [placing, setPlacing] = useState<RequestRow | null>(null);
   const [making, setMaking] = useState(false);
   const [calendar, setCalendar] = useState(false);
+  const [leftovers, setLeftovers] = useState<{ of: LeftoverOf } | null>(null);
 
   // Saves still on their way: a reload meanwhile would show an older number, so it waits for them.
   const pending = useRef(0);
@@ -69,7 +71,7 @@ function Planner({ me }: { me: Profile }) {
         .from("meal_plan")
         .select(`id, day, position, recipe_id, title, servings, recipes(${RECIPE_COLS})`)
         .eq("slot", "dinner")
-        .gte("day", week)
+        .gte("day", addDays(week, -1))
         .lte("day", addDays(week, 6))
         .order("position")
         .order("updated_at"),
@@ -160,7 +162,7 @@ function Planner({ me }: { me: Profile }) {
   async function makeList() {
     if (!plan) return;
     setMaking(true);
-    const res = await buildList(week, Object.values(plan).flat().map((r) => ({ servings: r.servings, recipe: r.recipes })));
+    const res = await buildList(week, days.flatMap((d) => plan[d] ?? []).map((r) => ({ servings: r.servings, recipe: r.recipes })));
     setMaking(false);
     if (res.error) return say(`Couldn't make the list: ${res.error}`);
     navigate(`/list?week=${week}`);
@@ -170,7 +172,7 @@ function Planner({ me }: { me: Profile }) {
   const touch = useRef<{ x: number; y: number } | null>(null);
   const goWeek = (n: number) => setParams({ week: addDays(week, 7 * n) }, { replace: true });
 
-  const recipesPlanned = plan ? Object.values(plan).flat().filter((r) => r.recipes).length : 0;
+  const recipesPlanned = plan ? days.flatMap((d) => plan[d] ?? []).filter((r) => r.recipes).length : 0;
   const mine = requests.filter((r) => r.requested_by === me.id);
 
   return (
@@ -214,6 +216,7 @@ function Planner({ me }: { me: Profile }) {
           )}
           {editor && <Link to={`/list?week=${week}`} className="btn-ghost h-12">Open the list</Link>}
           <Link to="/ideas" className="btn-ghost h-12">✨ Try something new</Link>
+          <button type="button" className="btn-ghost h-12" onClick={() => setLeftovers({ of: null })}>💡 Leftover ideas</button>
           <button type="button" className="btn-ghost h-12" disabled={!plan} onClick={() => window.print()}>🖨️ Print</button>
           {isOwner(me) && <button type="button" className="btn-ghost h-12" onClick={() => setCalendar(true)}>📅 Calendar link</button>}
           {!editor && (
@@ -259,12 +262,24 @@ function Planner({ me }: { me: Profile }) {
           <ul className="mt-4 grid gap-3 md:grid-cols-2">
             {days.map((day) => {
               const dishes = plan[day] ?? [];
+              // Recipes cooked the day before: maybe there are leftovers.
+              const yesterday = (plan[addDays(day, -1)] ?? []).filter((d) => d.recipes);
               return (
                 <li key={day} className={`rounded-2xl border bg-white/55 p-3 sm:p-4 ${day === today ? "border-accent border-2" : "border-rule"}`}>
                   <div className="flex items-center gap-2">
                     <h3 className="font-display text-xl font-semibold">{dayLabel(day, "long")}</h3>
                     {day === today && <span className="rounded-full bg-accent px-2.5 py-0.5 text-sm font-semibold text-paper">Today</span>}
                   </div>
+                  {yesterday.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {yesterday.map((d) => (
+                        <button key={d.id} type="button" onClick={() => setLeftovers({ of: { recipe: { id: d.recipes!.id, title: d.recipes!.title } } })}
+                          className="tap inline-flex min-h-12 items-center gap-1 rounded-full border border-[#C9A227]/60 bg-[#FFF3C4] px-4 text-left text-base font-semibold hover:bg-[#FFE89A]">
+                          Leftovers from {d.recipes!.title}? <span aria-hidden>💡</span> ideas
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {dishes.length > 0 && (
                     <ol className="mt-1 divide-y divide-rule/70">
                       {dishes.map((row, k) => (
@@ -272,7 +287,8 @@ function Planner({ me }: { me: Profile }) {
                           onServings={(n) => void setServings(row, n)}
                           onChange={() => setPicking({ day, replace: row })}
                           onRemove={() => void removeDish(row)}
-                          onMove={(by) => void move(row, by)} />
+                          onMove={(by) => void move(row, by)}
+                          onLeftovers={() => setLeftovers({ of: row.recipes ? { recipe: { id: row.recipes.id, title: row.recipes.title } } : { text: row.title } })} />
                       ))}
                     </ol>
                   )}
@@ -318,6 +334,7 @@ function Planner({ me }: { me: Profile }) {
           />
         )}
         {calendar && <CalendarLink onClose={() => setCalendar(false)} />}
+        {leftovers && <LeftoversSheet of={leftovers.of} week={week} onClose={() => setLeftovers(null)} onPlanned={() => void load()} />}
         {toast && (
           <div role="status" className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-md rounded-xl bg-ink px-4 py-3 text-paper shadow-lg">
             {toast}
@@ -442,7 +459,7 @@ function Card({ title, className = "", children }: { title: string; className?: 
   );
 }
 
-function DishCard({ row, editor, first, last, onServings, onChange, onRemove, onMove }: {
+function DishCard({ row, editor, first, last, onServings, onChange, onRemove, onMove, onLeftovers }: {
   row: PlanRow;
   editor: boolean;
   first: boolean;
@@ -451,6 +468,7 @@ function DishCard({ row, editor, first, last, onServings, onChange, onRemove, on
   onChange: () => void;
   onRemove: () => void;
   onMove: (by: -1 | 1) => void;
+  onLeftovers: () => void;
 }) {
   const r = row.recipes;
   const small = "tap grid size-12 shrink-0 place-items-center rounded-xl border border-rule bg-paper text-xl hover:bg-paper-deep disabled:opacity-30";
@@ -490,6 +508,10 @@ function DishCard({ row, editor, first, last, onServings, onChange, onRemove, on
           <WhoLikes recipe={r} compact />
         </div>
       )}
+      <button type="button" onClick={onLeftovers} aria-label={`Leftover ideas for ${row.title}`}
+        className="tap mt-2 inline-flex min-h-12 items-center gap-1 rounded-full border border-[#C9A227]/60 bg-[#FFF3C4] px-4 text-base font-semibold hover:bg-[#FFE89A]">
+        <span aria-hidden>💡</span> Leftover ideas
+      </button>
       {editor && (
         <div className="mt-2 flex gap-2">
           {!(first && last) && (

@@ -33,8 +33,8 @@ export function AppShell() {
 
   return (
     // Short screens: the whole page scrolls, so the header scrolls away with the recipe.
-    <div className="flex h-svh flex-col short:h-auto short:min-h-svh">
-      <header className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)]">
+    <div className="flex h-svh flex-col short:h-auto short:min-h-svh print:block print:h-auto">
+      <header className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] print:hidden">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-1.5">
           <h1 className="mr-auto truncate font-display text-lg font-semibold text-accent sm:text-2xl">
             {/* Phones: a small cookbook mark, so the search button fits beside the menu */}
@@ -99,7 +99,7 @@ export function AppShell() {
           </nav>
         </div>
       </header>
-      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto short:flex-none short:overflow-visible">
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto short:flex-none short:overflow-visible print:block print:overflow-visible">
         <Outlet />
       </main>
     </div>

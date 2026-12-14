@@ -19,3 +19,7 @@ verify_jwt = false
 # Called only by the every-minute pg_cron job, which proves itself with the
 # x-timer-secret header (checked against Supabase Vault inside the function).
 verify_jwt = false
+
+[functions.meal-calendar]
+# Calendar apps can't sign in: the long secret token in the link is checked instead (calendar_feeds).
+verify_jwt = false

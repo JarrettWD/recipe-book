@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { planMeal } from "../plan/api";
+import { changeDish, planMeal } from "../plan/api";
 import { dayLabel, fromIso, mondayOf } from "../plan/week";
 import { supabase } from "../../lib/supabase";
 import { useMediaQuery } from "../../lib/useMediaQuery";
@@ -102,7 +102,9 @@ function Spin() {
   async function putOnPlan(r: Choice) {
     if (!planFor || !profile) return;
     setPlanError(null);
-    const { error } = await planMeal(profile, planFor, { recipe: r });
+    // "Change" on the planner swaps that dish; otherwise the winner is added to the day.
+    const replace = params.get("replace");
+    const { error } = replace ? await changeDish(replace, { recipe: r }) : await planMeal(profile, planFor, { recipe: r });
     if (error) return setPlanError(`Couldn't plan it: ${error.message}`);
     stopFanfare();
     navigate(`/plan?week=${mondayOf(fromIso(planFor))}`);

@@ -118,3 +118,9 @@
   .moose-pose, .moose-stars { animation: none; }
   .moose-arm-r, .moose-arm-l { transition: none; }
 }
+
+/* Printing (shopping list, meal plan): plain black on white, without the app's menu or buttons. */
+@media print {
+  @page { margin: 12mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+}

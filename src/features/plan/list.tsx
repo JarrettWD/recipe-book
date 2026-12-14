@@ -5,7 +5,7 @@ import { canEdit, useAuth } from "../../lib/auth";
 import type { Profile } from "../../lib/types";
 import { useLive } from "./api";
 import { buildList, SECTION_NAMES, SECTIONS, sectionFor, type PlannedForList, type ShoppingItem } from "./shopping";
-import { addDays, weekFrom, weekName, weekSub } from "./week";
+import { addDays, fromIso, weekFrom, weekLabel, weekName, weekSub } from "./week";
 
 /*
  * The week's shopping list, grouped by store section, live on everyone's phone.
@@ -102,7 +102,8 @@ function ShoppingList({ me }: { me: Profile }) {
   const goWeek = (n: number) => setParams({ week: addDays(week, 7 * n) }, { replace: true });
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-3 py-4 sm:px-6 sm:py-6">
+    <>
+    <div className="mx-auto w-full max-w-3xl px-3 py-4 sm:px-6 sm:py-6 print:hidden">
       <Link to={`/plan?week=${week}`} className="tap inline-flex items-center gap-1 rounded-lg px-2 font-semibold text-accent hover:bg-paper-deep">
         ‹ Back to the plan
       </Link>
@@ -121,10 +122,13 @@ function ShoppingList({ me }: { me: Profile }) {
         <button type="submit" className="btn-primary h-14 shrink-0 px-6 text-lg" disabled={busy || !own.trim()}>Add</button>
       </form>
 
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-ghost h-12" disabled={!items?.length} onClick={() => window.print()}>🖨️ Print</button>
+        {editor && <button type="button" className="btn-ghost h-12" disabled={busy} onClick={() => void remake()}>↻ Update from the plan</button>}
+      </div>
       {editor && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" className="btn-ghost h-12" disabled={busy} onClick={() => void remake()}>↻ Update from the plan</button>
-          <p className="text-sm text-ink-soft">Ticks and “already have” are kept. Tap <strong>Have it</strong> for things already in the cupboard.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p className="text-sm text-ink-soft">“Update from the plan” keeps ticks and “already have”. Tap <strong>Have it</strong> for things already in the cupboard.</p>
         </div>
       )}
 
@@ -191,6 +195,42 @@ function ShoppingList({ me }: { me: Profile }) {
           {toast}
         </div>
       )}
+    </div>
+    {items && <PrintedList week={week} items={toBuy} skipped={inCart.length + have.length} />}
+    </>
+  );
+}
+
+/** Printed: black and white, grouped by store section, empty boxes to tick with a pen, two columns
+ *  so most weeks fit on one page. Leaves out what's already in the cart or at home. */
+function PrintedList({ week, items, skipped }: { week: string; items: ShoppingItem[]; skipped: number }) {
+  return (
+    <div className="hidden text-[10pt] leading-tight text-black print:block">
+      <h1 className="text-[16pt] font-bold">Shopping list · {weekLabel(week)} {fromIso(addDays(week, 6)).getFullYear()}</h1>
+      {skipped > 0 && <p className="text-[9pt]">Not printed: {skipped} item{skipped === 1 ? "" : "s"} already in the cart or at home.</p>}
+      <div className="mt-2 columns-2 gap-6">
+        {SECTIONS.map((s) => {
+          const list = items.filter((i) => i.section === s);
+          if (!list.length) return null;
+          return (
+            <section key={s} className="mb-2">
+              <h2 className="mb-0.5 break-after-avoid border-b border-black text-[11pt] font-bold tracking-wide uppercase">{SECTION_NAMES[s]}</h2>
+              <ul>
+                {list.map((i) => (
+                  <li key={i.id} className="flex break-inside-avoid items-start gap-1.5 py-px">
+                    <span aria-hidden className="mt-px inline-block size-[10pt] shrink-0 border-[1.5px] border-black" />
+                    <span>
+                      <strong>{i.name}</strong>
+                      {i.amount && <> · {i.amount}</>}
+                      {i.for_recipes.length > 0 && <span className="text-[8pt] italic"> ({i.for_recipes.join(", ")})</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }

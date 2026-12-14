@@ -3,13 +3,31 @@ import { supabase } from "../../lib/supabase";
 import type { Ingredient, Profile } from "../../lib/types";
 
 export type PlanRecipe = { id: string; title: string; servings: number | null; ingredients: Ingredient[] };
-/** Puts a meal on a day (replacing what was there). */
-export async function planMeal(me: Profile, day: string, meal: { recipe: PlanRecipe } | { title: string }) {
-  const row =
-    "recipe" in meal
-      ? { recipe_id: meal.recipe.id, title: meal.recipe.title.slice(0, 80), servings: meal.recipe.servings }
-      : { recipe_id: null, title: meal.title.trim().slice(0, 80), servings: null };
-  return supabase.from("meal_plan").upsert({ household_id: me.household_id, day, slot: "dinner", ...row }, { onConflict: "household_id,day,slot" });
+export type Dish = { recipe: PlanRecipe } | { title: string };
+
+const dishRow = (dish: Dish) =>
+  "recipe" in dish
+    ? { recipe_id: dish.recipe.id, title: dish.recipe.title.slice(0, 80), servings: dish.recipe.servings }
+    : { recipe_id: null, title: dish.title.trim().slice(0, 80), servings: null };
+
+/** Adds a dish to the end of a day's dinner (a day can have several: main, sides, dessert). */
+export async function planMeal(me: Profile, day: string, dish: Dish) {
+  const last = await supabase
+    .from("meal_plan")
+    .select("position")
+    .eq("day", day)
+    .eq("slot", "dinner")
+    .order("position", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (last.error) return last;
+  const position = (last.data?.position ?? -1) + 1;
+  return supabase.from("meal_plan").insert({ household_id: me.household_id, day, slot: "dinner", position, ...dishRow(dish) });
+}
+
+/** Swaps one dish for another, keeping its place in the day. */
+export function changeDish(id: string, dish: Dish) {
+  return supabase.from("meal_plan").update(dishRow(dish)).eq("id", id);
 }
 
 /** Loads (and re-loads) something, and again whenever one of `tables` changes on anyone's phone. */

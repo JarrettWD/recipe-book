@@ -142,6 +142,32 @@
   .moose-arm-r, .moose-arm-l { transition: none; }
 }
 
+/* ───────── Spin the globe: game-show stage ───────── */
+.globe-stage {
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 38%, rgba(255, 236, 170, 0.32), transparent 70%),
+    conic-gradient(from 200deg at 50% -10%, transparent 0deg, rgba(255, 240, 190, 0.1) 8deg, transparent 18deg, transparent 50deg, rgba(255, 240, 190, 0.1) 58deg, transparent 68deg, transparent 360deg),
+    linear-gradient(180deg, #1A0B3B 0%, #2B0A3D 55%, #12061F 100%);
+}
+.bulb { fill: #FFF3B0; }
+@keyframes bulb-blink { 0%, 49% { fill: #FFF8D6; filter: drop-shadow(0 0 4px #FFE58A); } 50%, 100% { fill: #8A6A1A; filter: none; } }
+.bulb-a { animation: bulb-blink 1.1s steps(1) infinite; }
+.bulb-b { animation: bulb-blink 1.1s steps(1) infinite 0.55s; }
+@keyframes bulb-chase { 0%, 12% { fill: #FFFFFF; filter: drop-shadow(0 0 6px #FFD23F); } 13%, 100% { fill: #8A6A1A; filter: none; } }
+.bulb-chase { animation: bulb-chase 1s linear infinite; }
+@keyframes wedge-flash { 0%, 100% { opacity: 0; } 50% { opacity: 0.6; } }
+.wedge-flash { animation: wedge-flash 0.45s ease-in-out 6; pointer-events: none; }
+@keyframes sequin { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.sequins circle { animation: sequin 0.9s ease-in-out infinite; }
+.globe-zoom { transition: transform 1.4s cubic-bezier(0.3, 0.7, 0.2, 1) 0.3s; transform-origin: 0 0; }
+@keyframes quiz-right { 0% { transform: scale(1); } 40% { transform: scale(1.08); } 100% { transform: scale(1); } }
+.quiz-right { animation: quiz-right 0.45s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .bulb-a, .bulb-b, .bulb-chase, .sequins circle, .quiz-right { animation: none; }
+  .wedge-flash { animation: none; opacity: 0.35; }
+  .globe-zoom { transition: none; }
+}
+
 /* Printing (shopping list, meal plan): plain black on white, without the app's menu or buttons. */
 @media print {
   @page { margin: 12mm; }

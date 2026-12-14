@@ -30,3 +30,7 @@ verify_jwt = false
 [functions.recipe-origin]
 # Checks the caller's session itself and allows only Owner and Editor.
 verify_jwt = false
+
+[functions.spin-globe]
+# Checks the caller's session itself: fun facts for everyone in the family; Moose's dishes and the quiz not for viewers.
+verify_jwt = false

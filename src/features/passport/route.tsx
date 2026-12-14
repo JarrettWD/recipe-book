@@ -97,6 +97,9 @@ function Passport({ me }: { me: Profile }) {
     <div className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-6 sm:py-6">
       <h2 className="font-display text-3xl font-semibold sm:text-4xl">🛂 Our cooking passports</h2>
       <p className="mt-1 text-lg text-ink-soft">A stamp for every country you've tasted. Tap “We made it!” on a recipe, then “I tried it!”.</p>
+      <Link to="/globe" className="tap mt-3 inline-flex h-14 items-center gap-2 rounded-full border-4 border-[#FFE08A] bg-[#7B2CBF] px-6 text-lg font-bold text-white shadow-[0_4px_0_#4A1475] active:translate-y-0.5">
+        🌍 Spin the globe
+      </Link>
 
       {members.length === 0 ? (
         <p className="mt-6 rounded-2xl border-2 border-dashed border-rule p-6 text-center text-lg text-ink-soft">Add the family's names on the People page to start your passports.</p>

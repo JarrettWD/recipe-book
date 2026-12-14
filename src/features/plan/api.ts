@@ -3,12 +3,14 @@ import { supabase } from "../../lib/supabase";
 import type { Ingredient, Profile } from "../../lib/types";
 
 export type PlanRecipe = { id: string; title: string; servings: number | null; ingredients: Ingredient[] };
-export type Dish = { recipe: PlanRecipe } | { title: string };
+/** A dish for the plan. `country` makes it a country night ("🌍 Peru night"), from Spin the globe. */
+export type Dish = ({ recipe: PlanRecipe } | { title: string }) & { country?: string | null };
 
+// Changing a dish clears its country night unless the new one is one too.
 const dishRow = (dish: Dish) =>
   "recipe" in dish
-    ? { recipe_id: dish.recipe.id, title: dish.recipe.title.slice(0, 80), servings: dish.recipe.servings }
-    : { recipe_id: null, title: dish.title.trim().slice(0, 80), servings: null };
+    ? { recipe_id: dish.recipe.id, title: dish.recipe.title.slice(0, 80), servings: dish.recipe.servings, country: dish.country ?? null }
+    : { recipe_id: null, title: dish.title.trim().slice(0, 80), servings: null, country: dish.country ?? null };
 
 /** Adds a dish to the end of a day's dinner (a day can have several: main, sides, dessert). */
 export async function planMeal(me: Profile, day: string, dish: Dish) {

@@ -385,6 +385,9 @@ function Spin() {
             )}
           </div>
 
+          <Link to="/globe" className="tap mt-2 inline-flex h-12 items-center rounded-full border-2 border-[#7B2CBF] bg-[#7B2CBF] px-5 text-base font-semibold text-white hover:bg-[#6A1FB0]" style={{ fontFamily: FONT }}>
+            🌍 Spin the globe
+          </Link>
           {profile?.role !== "viewer" && (
             <Link to="/ideas" className="tap mt-2 inline-flex h-12 items-center rounded-full border-2 border-[#9B5DE5] bg-white px-5 text-base font-semibold text-[#6B2FB3] hover:bg-[#F3EBFF]" style={{ fontFamily: FONT }}>
               ✨ Try something new

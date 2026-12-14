@@ -11,6 +11,9 @@ import { changeDish, planMeal, useLive, type Dish, type PlanRecipe } from "./api
 import { addDays, dayLabel, fromIso, iso, weekDays, weekFrom, weekLabel, weekName, weekSub } from "./week";
 import { DayChooser, Sheet } from "./Sheet";
 import { LeftoversSheet, type LeftoverOf } from "../moose/Leftovers";
+import { countryByCode, flagOf } from "../passport/countries";
+import { aNight, nightName } from "../globe/api";
+import { QuizSheet } from "../globe/Quiz";
 
 /*
  * "This week": dinner for each day, Monday to Sunday, with arrows (or a swipe) for other weeks.
@@ -19,13 +22,21 @@ import { LeftoversSheet, type LeftoverOf } from "../moose/Leftovers";
  *   serves, reorder or remove them, make the shopping list, and plan or turn down the kids' requests.
  * - Owner: the private calendar link (Google Calendar). Everyone here: Print (a plain Mon–Sun table).
  * - Kid: sees the plan, asks for recipes ("Request this!") and takes their requests back.
+ * - Country nights (from Spin the globe) show a badge and "Quiz time!" (3 checked questions for the table).
  * - Viewer: not here (the menu hides it and the database refuses).
  * Changes from other phones show up straight away.
  */
 
 
-type PlanRow = { id: string; day: string; position: number; recipe_id: string | null; title: string; servings: number | null; recipes: PlanRecipe | null };
-type RequestRow = { id: string; recipe_id: string; requested_by: string; requester_name: string; recipes: PlanRecipe | null };
+type PlanRow = { id: string; day: string; position: number; recipe_id: string | null; title: string; servings: number | null; country: string | null; recipes: PlanRecipe | null };
+/** A kid's request: a recipe, or a country night from Spin the globe (maybe with a dish they liked). */
+type RequestRow = { id: string; recipe_id: string | null; country: string | null; dish: string | null; requested_by: string; requester_name: string; recipes: PlanRecipe | null };
+
+/** "🌍 Peru night: Lomo saltado" -> "Lomo saltado" (what's left after the night's name). */
+const afterNight = (title: string) => title.replace(/^🌍\s*[^:]*night:?\s*/u, "");
+/** What a request is for, in words. */
+const requestText = (req: RequestRow) =>
+  req.country ? `${aNight(req.country, true)}${req.dish ? ` (${req.dish})` : ""}` : (req.recipes?.title ?? "a recipe");
 export type PickRecipe = PlanRecipe & { variation_name: string | null; chapters: { name: string; colour: string } | null };
 
 const TYPED = ["Takeout", "Leftovers", "Out with friends", "Eating out", "Pizza night", "Clean out the fridge"];
@@ -58,6 +69,7 @@ function Planner({ me }: { me: Profile }) {
   const [toast, setToast] = useState<string | null>(null);
   const [picking, setPicking] = useState<{ day: string; replace?: PlanRow } | { request: true } | null>(null);
   const [placing, setPlacing] = useState<RequestRow | null>(null);
+  const [quiz, setQuiz] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
   const [calendar, setCalendar] = useState(false);
   const [leftovers, setLeftovers] = useState<{ of: LeftoverOf } | null>(null);
@@ -69,13 +81,13 @@ function Planner({ me }: { me: Profile }) {
     const [p, r] = await Promise.all([
       supabase
         .from("meal_plan")
-        .select(`id, day, position, recipe_id, title, servings, recipes(${RECIPE_COLS})`)
+        .select(`id, day, position, recipe_id, title, servings, country, recipes(${RECIPE_COLS})`)
         .eq("slot", "dinner")
         .gte("day", addDays(week, -1))
         .lte("day", addDays(week, 6))
         .order("position")
         .order("updated_at"),
-      supabase.from("meal_requests").select(`id, recipe_id, requested_by, requester_name, recipes(${RECIPE_COLS})`).order("created_at"),
+      supabase.from("meal_requests").select(`id, recipe_id, country, dish, requested_by, requester_name, recipes(${RECIPE_COLS})`).order("created_at"),
     ]);
     if (p.error || r.error) return setError((p.error ?? r.error)!.message);
     if (pending.current > 0) return;
@@ -144,11 +156,18 @@ function Planner({ me }: { me: Profile }) {
     if (check(await supabase.from("meal_requests").delete().eq("id", req.id), "remove that request")) await load();
   }
   async function placeRequest(req: RequestRow, day: string) {
-    if (!req.recipes) return;
+    if (!req.recipes && !req.country) return;
     setPlacing(null);
-    if (!check(await planMeal(me, day, { recipe: req.recipes }), "plan that")) return;
+    let dish: Dish;
+    if (req.country) {
+      const night = `🌍 ${nightName(req.country)}`;
+      dish = req.recipes
+        ? { recipe: { ...req.recipes, title: `${night}: ${req.recipes.title}` }, country: req.country }
+        : { title: req.dish ? `${night}: ${req.dish}` : night, country: req.country };
+    } else dish = { recipe: req.recipes! };
+    if (!check(await planMeal(me, day, dish), "plan that")) return;
     await supabase.from("meal_requests").delete().eq("id", req.id);
-    say(`${req.recipes.title} is on ${dayLabel(day, "long")}. ${req.requester_name || "They"} will be pleased!`);
+    say(`${req.country ? nightName(req.country) : req.recipes!.title} is on ${dayLabel(day, "long")}. ${req.requester_name || "They"} will be pleased!`);
     await load();
   }
   async function request(recipe: PickRecipe) {
@@ -235,9 +254,13 @@ function Planner({ me }: { me: Profile }) {
                   <p className="w-full min-w-0 text-lg sm:w-auto sm:flex-1">
                     <span aria-hidden>🙋 </span>
                     <strong>{req.requester_name || "Someone"}</strong> asked for{" "}
-                    {req.recipes ? <Link to={`/book/${req.recipe_id}`} className="font-semibold text-accent underline underline-offset-2">{req.recipes.title}</Link> : "a recipe"}
+                    {req.recipes && !req.country ? (
+                      <Link to={`/book/${req.recipe_id}`} className="font-semibold text-accent underline underline-offset-2">{req.recipes.title}</Link>
+                    ) : (
+                      <strong>{requestText(req)}</strong>
+                    )}
                   </p>
-                  <button type="button" className="btn-primary h-12" disabled={!req.recipes} onClick={() => setPlacing(req)}>Plan it</button>
+                  <button type="button" className="btn-primary h-12" disabled={!req.recipes && !req.country} onClick={() => setPlacing(req)}>Plan it</button>
                   <button type="button" className="btn-ghost h-12" onClick={() => void dropRequest(req)}>No thanks</button>
                 </li>
               ))}
@@ -249,7 +272,7 @@ function Planner({ me }: { me: Profile }) {
             <ul className="divide-y divide-rule/70">
               {mine.map((req) => (
                 <li key={req.id} className="flex items-center gap-2 py-2">
-                  <p className="min-w-0 flex-1 text-lg font-semibold">{req.recipes?.title ?? "A recipe"}</p>
+                  <p className="min-w-0 flex-1 text-lg font-semibold first-letter:uppercase">{requestText(req)}</p>
                   <button type="button" className="btn-ghost h-12" onClick={() => void dropRequest(req)}>Take back</button>
                 </li>
               ))}
@@ -287,6 +310,7 @@ function Planner({ me }: { me: Profile }) {
                           onServings={(n) => void setServings(row, n)}
                           onChange={() => setPicking({ day, replace: row })}
                           onRemove={() => void removeDish(row)}
+                          onQuiz={() => row.country && setQuiz(row.country)}
                           onMove={(by) => void move(row, by)}
                           onLeftovers={() => setLeftovers({ of: row.recipes ? { recipe: { id: row.recipes.id, title: row.recipes.title } } : { text: row.title } })} />
                       ))}
@@ -326,7 +350,7 @@ function Planner({ me }: { me: Profile }) {
         )}
         {placing && (
           <DayChooser
-            heading={`Which day for ${placing.recipes?.title ?? "it"}?`}
+            heading={`Which day for ${placing.country ? `the ${nightName(placing.country)}` : (placing.recipes?.title ?? "it")}?`}
             days={days}
             plan={plan ?? {}}
             onPick={(day) => void placeRequest(placing, day)}
@@ -334,6 +358,7 @@ function Planner({ me }: { me: Profile }) {
           />
         )}
         {calendar && <CalendarLink onClose={() => setCalendar(false)} />}
+        {quiz && <QuizSheet country={quiz} onClose={() => setQuiz(null)} />}
         {leftovers && <LeftoversSheet of={leftovers.of} week={week} onClose={() => setLeftovers(null)} onPlanned={() => void load()} />}
         {toast && (
           <div role="status" className="fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-md rounded-xl bg-ink px-4 py-3 text-paper shadow-lg">
@@ -459,8 +484,9 @@ function Card({ title, className = "", children }: { title: string; className?: 
   );
 }
 
-function DishCard({ row, editor, first, last, onServings, onChange, onRemove, onMove, onLeftovers }: {
+function DishCard({ row, editor, first, last, onServings, onChange, onRemove, onMove, onLeftovers, onQuiz }: {
   row: PlanRow;
+  onQuiz: () => void;
   editor: boolean;
   first: boolean;
   last: boolean;
@@ -472,17 +498,32 @@ function DishCard({ row, editor, first, last, onServings, onChange, onRemove, on
 }) {
   const r = row.recipes;
   const small = "tap grid size-12 shrink-0 place-items-center rounded-xl border border-rule bg-paper text-xl hover:bg-paper-deep disabled:opacity-30";
+  const c = countryByCode(row.country);
+  const textTitle = c ? afterNight(row.title) : row.title;
   return (
     <li className="py-2">
+      {c && (
+        <div className="mb-1 flex flex-wrap items-center gap-2">
+          <span className="inline-flex min-h-9 items-center gap-1.5 rounded-full border-2 border-[#FFD23F] bg-[#7B2CBF] px-3 text-base font-bold text-white">
+            <span aria-hidden>{flagOf(c.code)}</span> {c.name} night
+          </span>
+          <button type="button" onClick={onQuiz}
+            className="tap inline-flex min-h-12 items-center gap-1 rounded-full border-[3px] border-[#FFE08A] bg-[#D62839] px-4 text-base font-bold text-white shadow-[0_3px_0_#8E1520] active:translate-y-0.5">
+            🎤 Quiz time!
+          </button>
+        </div>
+      )}
       {r ? (
         <Link to={`/book/${r.id}`} className="inline-flex min-h-11 items-center text-xl font-semibold text-accent underline decoration-2 underline-offset-4">
           {r.title}
         </Link>
       ) : (
-        <p className="flex min-h-11 items-center text-xl font-semibold">
-          <span aria-hidden className="mr-2">🍽️</span>
-          {row.title}
-        </p>
+        (!c || textTitle) && (
+          <p className="flex min-h-11 items-center text-xl font-semibold">
+            <span aria-hidden className="mr-2">🍽️</span>
+            {textTitle}
+          </p>
+        )
       )}
       {r && (r.servings ? (
         editor ? (

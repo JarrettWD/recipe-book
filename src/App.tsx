@@ -27,6 +27,7 @@ const router = createBrowserRouter([
       { path: "list", lazy: () => import("./features/plan/list") },
       { path: "ideas", lazy: () => import("./features/ideas/route") },
       { path: "passport", lazy: () => import("./features/passport/route") },
+      { path: "globe", lazy: () => import("./features/globe/route") },
       { path: "*", element: <Navigate to="/book" replace /> },
     ],
   },

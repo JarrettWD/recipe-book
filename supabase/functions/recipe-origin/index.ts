@@ -5,7 +5,7 @@
 //         and finds one kid-friendly fun fact. Used to fill in recipes that don't have an origin yet.
 //   fact: keeps the origin the recipe already has (set at import, or changed by hand) and finds a
 //         fun fact for it.
-// The fact is checked with web search on Wikipedia and Britannica, and only saved when Claude gives a
+// The fact is checked with web search on Wikipedia, and only saved when Claude gives a
 // page it actually found in that search; otherwise the recipe gets no fact (never a made-up one).
 // Saved on the recipe as the caller, so the database's own rules apply.
 
@@ -14,7 +14,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { countryByCode } from "../../../src/features/passport/countries.ts";
 
 const MODEL = "claude-sonnet-5-5";
-const FACT_SITES = ["en.wikipedia.org", "britannica.com"];
+// Britannica blocks the search tool (any search that lists it is refused), so facts come from Wikipedia.
+const FACT_SITES = ["en.wikipedia.org"];
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -44,7 +45,7 @@ type Recipe = {
 const FACT_RULES = `The fun fact:
 - One or two short sentences (at most 35 words), for curious kids: plain words, warm and a little wow.
 - About the dish itself (where it comes from, how it got its name, how people eat it there) or about the place and its food.
-- It must be true and stated on a page you found with web search. Search Wikipedia or Britannica first, then copy no sentences: say it in your own words, adding nothing the page doesn't say. No numbers or dates unless the page gives them.
+- It must be true and stated on a page you found with web search. Search Wikipedia first, then copy no sentences: say it in your own words, adding nothing the page doesn't say. No numbers or dates unless the page gives them.
 - Nothing scary, gross, sad or about war, politics or religion.
 - If you can't find something you can back up with a page from your search, give null for the fact and the source.`;
 
@@ -125,7 +126,7 @@ Deno.serve(async (req) => {
     if (!anthropicKey) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
     const client = new Anthropic({ apiKey: anthropicKey });
 
-    // 2. Ask Claude, with web search on Wikipedia and Britannica.
+    // 2. Ask Claude, with web search on Wikipedia.
     const messages: { role: "user" | "assistant"; content: unknown }[] = [
       { role: "user", content: mode === "fill" ? fillPrompt(r) : factPrompt(r, r.origin_label || known!.name) },
     ];

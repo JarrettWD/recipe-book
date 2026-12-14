@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { canEdit, isOwner, isViewer, useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
@@ -20,6 +21,8 @@ export function AppShell() {
   // Signed in with a temporary password: choose your own first.
   if (profile.must_change_password) return <ChangePassword />;
   if (inCookMode) return <Outlet />;
+  // Phones: the owner has the most menu items, so People and Sign out go in "More" to fit.
+  const owner = isOwner(profile);
 
   const tab = ({ isActive }: { isActive: boolean }) =>
     `tap inline-flex items-center rounded-lg px-2.5 font-semibold sm:px-3 ${
@@ -82,8 +85,8 @@ export function AppShell() {
                 <span className="hidden sm:inline">Import</span>
               </NavLink>
             )}
-            {isOwner(profile) && (
-              <NavLink to="/people" className={tab} aria-label="People" title="People: logins and roles">
+            {owner && (
+              <NavLink to="/people" className={(s) => `${tab(s)} max-sm:hidden`} aria-label="People" title="People: logins and roles">
                 {/* Phones and tablets: two heads, so the title still fits */}
                 <svg aria-hidden viewBox="0 0 24 24" className="size-6 lg:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="9" cy="8" r="3.2" />
@@ -94,7 +97,7 @@ export function AppShell() {
             )}
             <button
               type="button"
-              className="tap grid place-items-center rounded-lg px-2 whitespace-nowrap text-ink-soft hover:bg-paper-deep sm:px-3"
+              className={`tap grid place-items-center rounded-lg px-2 whitespace-nowrap text-ink-soft hover:bg-paper-deep sm:px-3 ${owner ? "max-sm:hidden" : ""}`}
               onClick={() => supabase.auth.signOut()}
               aria-label="Sign out"
               title="Sign out"
@@ -105,12 +108,54 @@ export function AppShell() {
               </svg>
               <span className="hidden sm:inline">Sign out</span>
             </button>
+            {owner && <MoreMenu />}
           </nav>
         </div>
       </header>
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto short:flex-none short:overflow-visible print:block print:overflow-visible">
         <Outlet />
       </main>
+    </div>
+  );
+}
+
+/** Phones, owner only: "More" holds People and Sign out, as big rows in a small drop-down. */
+function MoreMenu() {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const location = useLocation();
+  useEffect(() => setOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const onPeople = location.pathname.startsWith("/people");
+  const row = "tap flex min-h-14 w-full items-center gap-3 px-4 text-left text-lg font-semibold hover:bg-paper-deep";
+  return (
+    <div ref={box} className="relative sm:hidden">
+      <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className={`tap grid place-items-center rounded-lg px-2 ${onPeople || open ? "bg-accent text-paper" : "text-ink hover:bg-paper-deep"}`}>
+        <svg aria-hidden viewBox="0 0 24 24" className="size-6" fill="currentColor">
+          <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
+        </svg>
+      </button>
+      {open && (
+        <div role="menu" className="absolute top-full right-0 z-40 mt-1 w-56 overflow-hidden rounded-2xl border border-rule bg-paper py-1 shadow-xl">
+          <NavLink to="/people" role="menuitem" className={`${row} ${onPeople ? "text-accent" : "text-ink"}`}>
+            <span aria-hidden className="text-xl">👥</span> People
+          </NavLink>
+          <button type="button" role="menuitem" className={`${row} text-ink-soft`} onClick={() => supabase.auth.signOut()}>
+            <span aria-hidden className="text-xl">🚪</span> Sign out
+          </button>
+        </div>
+      )}
     </div>
   );
 }

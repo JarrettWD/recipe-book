@@ -136,7 +136,7 @@ export function OriginSheet({ recipe, made = false, note, onClose, onOrigin }: {
                 </>
               ) : editor ? (
                 <>
-                  <p className="mt-1 text-ink-soft">No fun fact yet. Moose looks one up and checks it on Wikipedia or Britannica.</p>
+                  <p className="mt-1 text-ink-soft">No fun fact yet. Moose looks one up and checks it on Wikipedia.</p>
                   <button type="button" className="btn-primary mt-3 h-14 w-full text-lg sm:w-auto sm:px-6" disabled={busy !== null} onClick={() => void ask("fact")}>
                     {busy === "fact" ? "Looking it up… (about 20 seconds)" : "💡 Find a fun fact"}
                   </button>

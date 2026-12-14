@@ -23,3 +23,7 @@ verify_jwt = false
 [functions.meal-calendar]
 # Calendar apps can't sign in: the long secret token in the link is checked instead (calendar_feeds).
 verify_jwt = false
+
+[functions.recipe-ideas]
+# Checks the caller's session itself and allows only Owner, Editor and Kids.
+verify_jwt = false

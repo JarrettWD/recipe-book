@@ -74,8 +74,21 @@ export function Component() {
   pickedRef.current = picked;
   useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
 
-  // Something shared from another app (Android's Share menu): a PDF, photos or a link.
+  // A link from "Try something new": read it straight away.
   const location = useLocation();
+  const tookLink = useRef(false);
+  useEffect(() => {
+    const link = new URLSearchParams(location.search).get("url");
+    if (!link || tookLink.current || !canEdit(profile)) return;
+    tookLink.current = true;
+    navigate("/import", { replace: true });
+    setUrl(link);
+    setSharedNote("Recipe idea — reading it now. Check it over, pick a chapter, then save.");
+    void readRecipe(undefined, link);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
+
+  // Something shared from another app (Android's Share menu): a PDF, photos or a link.
   const [sharedNote, setSharedNote] = useState<string | null>(null);
   const tookShare = useRef(false);
   useEffect(() => {
@@ -136,13 +149,13 @@ export function Component() {
     requestAnimationFrame(() => reviewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
-  async function readRecipe(e: FormEvent) {
-    e.preventDefault();
+  async function readRecipe(e?: FormEvent, link = url) {
+    e?.preventDefault();
     setError(null);
     setExtraction(null);
     setStatus("reading");
     const { data, error } = await supabase.functions.invoke<Extraction>("extract-recipe", {
-      body: { url: url.trim() },
+      body: { url: link.trim() },
     });
     setStatus("idle");
     if (error) {
@@ -159,7 +172,7 @@ export function Component() {
       setError(message);
       return;
     }
-    if (data) showReview(data, { kind: "url", url: url.trim() });
+    if (data) showReview(data, { kind: "url", url: link.trim() });
   }
 
   // ── Photos ──

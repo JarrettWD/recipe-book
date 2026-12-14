@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { canEdit, isOwner, useAuth } from "../../lib/auth";
@@ -10,6 +9,7 @@ import { AllergyWarning, useVerdicts, WhoLikes } from "../tastes/TasteBits";
 import { buildList } from "./shopping";
 import { changeDish, planMeal, useLive, type Dish, type PlanRecipe } from "./api";
 import { addDays, dayLabel, fromIso, iso, weekDays, weekFrom, weekLabel, weekName, weekSub } from "./week";
+import { DayChooser, Sheet } from "./Sheet";
 
 /*
  * "This week": dinner for each day, Monday to Sunday, with arrows (or a swipe) for other weeks.
@@ -213,6 +213,7 @@ function Planner({ me }: { me: Profile }) {
             <Link to={`/list?week=${week}`} className="btn-primary h-12 text-lg">🛒 Shopping list</Link>
           )}
           {editor && <Link to={`/list?week=${week}`} className="btn-ghost h-12">Open the list</Link>}
+          <Link to="/ideas" className="btn-ghost h-12">✨ Try something new</Link>
           <button type="button" className="btn-ghost h-12" disabled={!plan} onClick={() => window.print()}>🖨️ Print</button>
           {isOwner(me) && <button type="button" className="btn-ghost h-12" onClick={() => setCalendar(true)}>📅 Calendar link</button>}
           {!editor && (
@@ -505,33 +506,6 @@ function DishCard({ row, editor, first, last, onServings, onChange, onRemove, on
   );
 }
 
-/** Bottom sheet on phones, centred on tablets. */
-function Sheet({ heading, onClose, children, footer }: { heading: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-  return createPortal(
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      onClose={onClose}
-      className="m-0 mt-auto flex h-[88dvh] max-h-none w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-paper p-0 text-ink shadow-2xl backdrop:bg-ink/45 sm:m-auto sm:h-[min(85dvh,48rem)] sm:w-[min(40rem,calc(100vw-2rem))] sm:rounded-3xl"
-    >
-      <div className="flex shrink-0 items-center gap-3 border-b border-rule px-4 py-2">
-        <h2 id={titleId} className="min-w-0 flex-1 truncate font-display text-2xl font-semibold">{heading}</h2>
-        <button type="button" onClick={() => ref.current?.close()} aria-label="Close" className="tap grid size-12 shrink-0 place-items-center rounded-full text-3xl text-ink-soft hover:bg-paper-deep">
-          ×
-        </button>
-      </div>
-      {children}
-      {footer}
-    </dialog>,
-    document.body,
-  );
-}
-
 let recipeCache: PickRecipe[] | null = null;
 
 function PlanPicker({ heading, mode, onRecipe, onText, onSpin, onClose }: {
@@ -653,28 +627,5 @@ function PickRow({ recipe, action, onPick }: { recipe: PickRecipe; action: strin
         <span className="shrink-0 rounded-lg bg-accent px-3 py-2 font-semibold text-paper">{action}</span>
       </button>
     </li>
-  );
-}
-
-function DayChooser({ heading, days, plan, onPick, onClose }: {
-  heading: string;
-  days: string[];
-  plan: Record<string, PlanRow[]>;
-  onPick: (day: string) => void;
-  onClose: () => void;
-}) {
-  return (
-    <Sheet heading={heading} onClose={onClose}>
-      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
-        {days.map((day) => (
-          <li key={day}>
-            <button type="button" onClick={() => onPick(day)} className="tap flex w-full items-center gap-3 rounded-xl border border-rule bg-white/70 px-4 py-3 text-left hover:bg-paper-deep">
-              <span className="w-40 shrink-0 text-lg font-semibold">{dayLabel(day, "long")}</span>
-              <span className="min-w-0 flex-1 truncate text-ink-soft">{plan[day]?.length ? `Adds to: ${plan[day].map((d) => d.title).join(" + ")}` : "Free"}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </Sheet>
   );
 }

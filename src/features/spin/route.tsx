@@ -385,6 +385,12 @@ function Spin() {
             )}
           </div>
 
+          {profile?.role !== "viewer" && (
+            <Link to="/ideas" className="tap mt-2 inline-flex h-12 items-center rounded-full border-2 border-[#9B5DE5] bg-white px-5 text-base font-semibold text-[#6B2FB3] hover:bg-[#F3EBFF]" style={{ fontFamily: FONT }}>
+              ✨ Try something new
+            </Link>
+          )}
+
           {/* What's on the wheel */}
           <p className="mt-1 flex min-h-11 flex-wrap items-center justify-center gap-x-3 text-center text-[#7A4E8C]" aria-live="polite">
             {pool.length === 0 ? (

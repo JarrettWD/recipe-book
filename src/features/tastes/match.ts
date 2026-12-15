@@ -16,6 +16,10 @@ export interface TasteProfile {
   note: string | null;
 }
 
+/** Has anything been filled in? */
+export const hasTastes = (p: TasteProfile | null | undefined) =>
+  !!p && (p.loves.length + p.dislikes.length + p.wont_eat.length + p.allergies.length > 0 || !!p.note?.trim());
+
 export type TasteList = "loves" | "dislikes" | "wont_eat" | "allergies";
 
 /** Quick-tap chips, in the order shown. */

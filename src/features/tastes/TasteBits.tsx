@@ -36,14 +36,14 @@ export function WhoLikes({ recipe, compact = false }: { recipe: RecipeForTaste; 
   const shown = verdicts.find((v) => v.member.id === picked);
 
   return (
-    <div className={compact ? "" : "border-t border-rule/70 pt-3"} role="group" aria-labelledby={headingId} aria-label={compact ? "Who'll like this?" : undefined}>
-      <div className={compact ? "sr-only" : "flex h-9 items-center justify-between gap-2"}>
+    <div className={compact ? "" : "border-t border-rule/70 pt-2"} role="group" aria-labelledby={headingId} aria-label={compact ? "Who'll like this?" : undefined}>
+      <div className={compact ? "sr-only" : "flex h-12 items-center justify-between gap-2"}>
         <h4 id={headingId} className="font-display text-lg font-semibold">Who'll like this?</h4>
-        {!compact && <Link to="/tastes" className="tap inline-flex items-center rounded-lg px-2 text-base font-semibold text-accent hover:bg-paper-deep">
-          <span className="pointer-events-none">Tastes</span>
+        {!compact && <Link to="/tastes" draggable={false} className="btn-primary h-12 shrink-0 rounded-full px-4 text-base whitespace-nowrap">
+          <span className="pointer-events-none"><span aria-hidden>😋</span> Our tastes</span>
         </Link>}
       </div>
-      <div className="flex flex-wrap gap-2 pt-1">
+      <div className={`flex flex-wrap gap-2 ${compact ? "pt-1" : "pt-0.5"}`}>
         {verdicts.map((v) => {
           const f = FACE[v.face];
           const on = picked === v.member.id;

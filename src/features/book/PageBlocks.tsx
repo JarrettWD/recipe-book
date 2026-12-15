@@ -82,7 +82,7 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
       return <div aria-hidden className={`${NOTES_BOX} h-[18px] rounded-b-xl border-t-0`} />;
     case "ratings":
       return (
-        <div className="pt-5 empty:hidden">
+        <div className="pt-3 empty:hidden">
           <FamilyRatings recipeId={recipe.id} recipe={recipe} />
         </div>
       );

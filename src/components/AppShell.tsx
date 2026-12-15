@@ -7,6 +7,7 @@ import { NotLinked } from "../features/auth/NotLinked";
 import { ChangePassword } from "../features/auth/ChangePassword";
 import { WheelIcon } from "./WheelIcon";
 import { SearchButton } from "../features/search/Search";
+import { TasteNudge } from "../features/tastes/TasteNudge";
 
 export function AppShell() {
   const { loading, session, profile } = useAuth();
@@ -21,8 +22,9 @@ export function AppShell() {
   // Signed in with a temporary password: choose your own first.
   if (profile.must_change_password) return <ChangePassword />;
   if (inCookMode) return <Outlet />;
-  // Phones: the owner has the most menu items, so People and Sign out go in "More" to fit.
+  // Phones: owners and editors have the most menu items, so Tastes, People and Sign out go in "More" to fit.
   const owner = isOwner(profile);
+  const more = canEdit(profile);
 
   const tab = ({ isActive }: { isActive: boolean }) =>
     `tap inline-flex items-center rounded-lg px-2.5 font-semibold sm:px-3 ${
@@ -39,14 +41,14 @@ export function AppShell() {
     <div className="flex h-svh flex-col short:h-auto short:min-h-svh print:block print:h-auto">
       <header className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] print:hidden">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-1.5">
-          <h1 className="mr-auto truncate font-display text-lg font-semibold text-accent sm:text-2xl">
-            {/* Phones: a small cookbook mark, so the search button fits beside the menu */}
-            <span className="sr-only sm:hidden">Family Recipe Book</span>
-            <svg aria-hidden viewBox="0 0 24 24" className="hidden size-7" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <h1 className="mr-auto truncate font-display text-lg font-semibold text-accent xl:text-2xl">
+            {/* Phones: no title, so the menu fits. Tablets: a small cookbook mark. */}
+            <span className="sr-only lg:hidden">Family Recipe Book</span>
+            <svg aria-hidden viewBox="0 0 24 24" className="hidden size-7 md:block lg:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
               <path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15Z" />
               <path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6M9 10.5h4" />
             </svg>
-            <span className="hidden sm:inline">Family Recipe Book</span>
+            <span className="hidden lg:inline">Family Recipe Book</span>
           </h1>
           <nav className="flex items-center gap-0.5 sm:gap-1">
             <SearchButton />
@@ -75,14 +77,24 @@ export function AppShell() {
               </svg>
               <span className="hidden lg:inline">Passport</span>
             </NavLink>
+            {!isViewer(profile) && (
+              <NavLink to="/tastes" className={(s) => `${tab(s)} ${more ? "max-sm:hidden" : ""}`} aria-label="Tastes" title="Our tastes: what everyone likes">
+                {/* Phones and tablets: a yummy face */}
+                <svg aria-hidden viewBox="0 0 24 24" className="size-6 lg:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M7.5 9.8c.5-.9 1.9-.9 2.4 0M14.1 9.8c.5-.9 1.9-.9 2.4 0M7 13.5c1 2 2.8 3 5 3s4-1 5-3M12.5 16.5v1.6a1.9 1.9 0 0 0 3.8 0v-3" />
+                </svg>
+                <span className="hidden lg:inline">Tastes</span>
+              </NavLink>
+            )}
             {canEdit(profile) && (
               <NavLink to="/import" className={tab} aria-label="Import" title="Import a recipe">
-                {/* Phones: a page with a plus, so everything fits */}
-                <svg aria-hidden viewBox="0 0 24 24" className="size-6 sm:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                {/* Phones and tablets: a page with a plus, so everything fits */}
+                <svg aria-hidden viewBox="0 0 24 24" className="size-6 lg:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                   <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
                   <path d="M14 3v5h5M12 11v6M9 14h6" />
                 </svg>
-                <span className="hidden sm:inline">Import</span>
+                <span className="hidden lg:inline">Import</span>
               </NavLink>
             )}
             {owner && (
@@ -97,30 +109,31 @@ export function AppShell() {
             )}
             <button
               type="button"
-              className={`tap grid place-items-center rounded-lg px-2 whitespace-nowrap text-ink-soft hover:bg-paper-deep sm:px-3 ${owner ? "max-sm:hidden" : ""}`}
+              className={`tap grid place-items-center rounded-lg px-2 whitespace-nowrap text-ink-soft hover:bg-paper-deep sm:px-3 ${more ? "max-sm:hidden" : ""}`}
               onClick={() => supabase.auth.signOut()}
               aria-label="Sign out"
               title="Sign out"
             >
-              {/* Phones: just a door-and-arrow, so the menu fits beside the title */}
-              <svg aria-hidden viewBox="0 0 24 24" className="size-6 sm:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+              {/* Phones and tablets: just a door-and-arrow, so the menu fits beside the title */}
+              <svg aria-hidden viewBox="0 0 24 24" className="size-6 xl:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10" />
               </svg>
-              <span className="hidden sm:inline">Sign out</span>
+              <span className="hidden xl:inline">Sign out</span>
             </button>
-            {owner && <MoreMenu />}
+            {more && <MoreMenu owner={owner} />}
           </nav>
         </div>
       </header>
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto short:flex-none short:overflow-visible print:block print:overflow-visible">
         <Outlet />
       </main>
+      <TasteNudge key={profile.id} me={profile} />
     </div>
   );
 }
 
-/** Phones, owner only: "More" holds People and Sign out, as big rows in a small drop-down. */
-function MoreMenu() {
+/** Phones, owner and editor: "More" holds Tastes, People (owner) and Sign out, as big rows in a small drop-down. */
+function MoreMenu({ owner }: { owner: boolean }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -137,20 +150,26 @@ function MoreMenu() {
     };
   }, [open]);
   const onPeople = location.pathname.startsWith("/people");
+  const onTastes = location.pathname.startsWith("/tastes");
   const row = "tap flex min-h-14 w-full items-center gap-3 px-4 text-left text-lg font-semibold hover:bg-paper-deep";
   return (
     <div ref={box} className="relative sm:hidden">
       <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-        className={`tap grid place-items-center rounded-lg px-2 ${onPeople || open ? "bg-accent text-paper" : "text-ink hover:bg-paper-deep"}`}>
+        className={`tap grid place-items-center rounded-lg px-2 ${onPeople || onTastes || open ? "bg-accent text-paper" : "text-ink hover:bg-paper-deep"}`}>
         <svg aria-hidden viewBox="0 0 24 24" className="size-6" fill="currentColor">
           <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
         </svg>
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 z-40 mt-1 w-56 overflow-hidden rounded-2xl border border-rule bg-paper py-1 shadow-xl">
-          <NavLink to="/people" role="menuitem" className={`${row} ${onPeople ? "text-accent" : "text-ink"}`}>
-            <span aria-hidden className="text-xl">👥</span> People
+          <NavLink to="/tastes" role="menuitem" className={`${row} ${onTastes ? "text-accent" : "text-ink"}`}>
+            <span aria-hidden className="text-xl">😋</span> Tastes
           </NavLink>
+          {owner && (
+            <NavLink to="/people" role="menuitem" className={`${row} ${onPeople ? "text-accent" : "text-ink"}`}>
+              <span aria-hidden className="text-xl">👥</span> People
+            </NavLink>
+          )}
           <button type="button" role="menuitem" className={`${row} text-ink-soft`} onClick={() => supabase.auth.signOut()}>
             <span aria-hidden className="text-xl">🚪</span> Sign out
           </button>

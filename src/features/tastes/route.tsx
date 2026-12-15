@@ -1,15 +1,16 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { Navigate } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import type { FamilyMember, Profile } from "../../lib/types";
-import { COMMON_ITEMS, type TasteList, type TasteProfile } from "./match";
+import { COMMON_ITEMS, hasTastes, type TasteList, type TasteProfile } from "./match";
 
 /*
  * Taste profiles: loves, dislikes, "won't eat", allergies and a short note for everyone on the family
  * list. Owners/editors edit anyone's; a kid edits only their own and can't change allergies; viewers
  * don't see this page. The database enforces the same rules.
+ * /tastes?mine=1 (from the "Tell Moose what you like!" card) opens the signed-in person's own profile.
  */
 
 const LISTS: { key: TasteList; label: string; short: string; chip: string; on: string }[] = [
@@ -43,6 +44,8 @@ function Tastes({ me }: { me: Profile }) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Member | null>(null);
   const editor = canEdit(me);
+  const [params, setParams] = useSearchParams();
+  const openMine = params.has("mine");
 
   useEffect(() => {
     (async () => {
@@ -58,6 +61,18 @@ function Tastes({ me }: { me: Profile }) {
 
   const mayEdit = (m: Member) => editor || (me.role === "kid" && m.profile_id === me.id);
 
+  useEffect(() => {
+    if (!openMine || !members) return;
+    const mine = members.find((m) => m.profile_id === me.id);
+    if (mine) setEditing(mine);
+    setParams({}, { replace: true });
+  }, [openMine, members, me.id, setParams]);
+
+  // A kid's own card comes first: it's the one they can change.
+  const shown = members && me.role === "kid"
+    ? [...members].sort((a, b) => Number(b.profile_id === me.id) - Number(a.profile_id === me.id))
+    : members;
+
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
       <h2 className="font-display text-3xl font-semibold sm:text-4xl">Taste profiles</h2>
@@ -69,17 +84,18 @@ function Tastes({ me }: { me: Profile }) {
       {!members && !error && <p className="mt-6 text-ink-soft" role="status">Loading…</p>}
 
       <ul className="mt-6 space-y-3">
-        {members?.map((m) => {
+        {shown?.map((m) => {
           const p = tastes[m.id];
-          const filled = p && (LISTS.some((l) => p[l.key].length) || p.note);
+          const filled = hasTastes(p);
           return (
             <li key={m.id} className="rounded-2xl border border-rule bg-white/50 p-4">
-              <div className="flex items-center gap-3">
-                <h3 className="font-display text-2xl font-semibold">{m.display_name}</h3>
+              <div className="flex flex-wrap items-center gap-3">
+                <h3 className="min-w-0 font-display text-2xl font-semibold break-words">{m.display_name}</h3>
                 {m.profile_id === me.id && <span className="rounded-full bg-accent/10 px-2.5 py-0.5 text-sm font-semibold text-accent">You</span>}
                 {mayEdit(m) && (
-                  <button type="button" className="btn-ghost ml-auto min-h-12 px-5 text-lg" onClick={() => setEditing(m)}>
-                    {filled ? "Edit" : "Fill in"}
+                  <button type="button" className="btn-primary ml-auto h-14 rounded-full px-6 text-lg" onClick={() => setEditing(m)}
+                    aria-label={`${filled ? "Edit" : "Fill in"} ${m.display_name}'s tastes`}>
+                    <span aria-hidden>{filled ? "✏️" : "😋"}</span> {filled ? "Edit" : "Fill in"}
                   </button>
                 )}
               </div>

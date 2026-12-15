@@ -29,14 +29,6 @@ export function Component() {
   return <Ideas me={profile} />;
 }
 
-const tz = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return undefined;
-  }
-};
-
 function Ideas({ me }: { me: Profile }) {
   const editor = canEdit(me);
   const navigate = useNavigate();
@@ -87,7 +79,7 @@ function Ideas({ me }: { me: Profile }) {
     setError(null);
     setSeconds(0);
     setSearching(Date.now());
-    const { data, error } = await supabase.functions.invoke<{ set: IdeaSet; used: number; limit: number }>("recipe-ideas", { body: { tz: tz(), country: place?.code, quick, dish: dish || undefined } });
+    const { data, error } = await supabase.functions.invoke<{ set: IdeaSet; used: number; limit: number }>("recipe-ideas", { body: { country: place?.code, quick, dish: dish || undefined } });
     setSearching(null);
     if (error) {
       let message = error.message;

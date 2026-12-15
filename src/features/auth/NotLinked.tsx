@@ -1,5 +1,5 @@
 import { useAuth } from "../../lib/auth";
-import { supabase } from "../../lib/supabase";
+import { signOut } from "../../lib/signOut";
 
 export function NotLinked({ email }: { email: string }) {
   const { refreshProfile } = useAuth();
@@ -15,7 +15,7 @@ export function NotLinked({ email }: { email: string }) {
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <button type="button" className="btn-primary" onClick={() => void refreshProfile()}>Check again</button>
-          <button type="button" className="btn-ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>
+          <button type="button" className="btn-ghost" onClick={() => void signOut()}>Sign out</button>
         </div>
       </div>
     </div>

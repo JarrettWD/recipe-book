@@ -59,7 +59,6 @@ export function LeftoversSheet({ of: start, week, onClose, onNoteSaved, onPlanne
       body: {
         mode: "leftovers",
         ...("recipe" in what ? { recipeId: what.recipe.id } : { leftover: what.text.trim() }),
-        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
     });
     setBusy(false);

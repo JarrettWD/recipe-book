@@ -135,7 +135,6 @@ function MooseSheet({
       body: {
         recipeId,
         messages: chat.filter((m) => !m.local).map(({ role, text }) => ({ role, text })),
-        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
     });
     setBusy(false);

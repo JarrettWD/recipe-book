@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import { isOwner, ROLE_NAMES, useAuth } from "../../lib/auth";
 import type { Role } from "../../lib/types";
+import { supabase } from "../../lib/supabase";
 import {
   addPerson, changeRole, linkMember, listPeople, removePerson, resetPassword,
   type ListMember, type MemberChoice, type Person,
@@ -84,11 +85,82 @@ function People() {
               + Add a person
             </button>
           )}
+
+          <FamilyList members={members} people={people} onChanged={load} />
         </>
       )}
 
       {secret && <PasswordOnce {...secret} onDone={() => setSecret(null)} />}
     </div>
+  );
+}
+
+/** The names that rate, collect stamps and have tastes. Only the owner can delete one (the database checks too). */
+function FamilyList({ members, people, onChanged }: { members: ListMember[]; people: Person[]; onChanged: () => Promise<void> }) {
+  const [asking, setAsking] = useState<{ id: string; loses: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!members.length) return null;
+
+  async function ask(m: ListMember) {
+    setError(null);
+    setAsking({ id: m.id, loses: null });
+    const count = (table: string) => supabase.from(table).select("member_id", { count: "exact", head: true }).eq("member_id", m.id);
+    const [stars, stamps] = await Promise.all([count("ratings"), count("passport_stamps")]);
+    const many = (r: { error: unknown; count: number | null }) => (r.error || r.count === null ? "" : ` (${r.count})`);
+    const loses = `all their ratings${many(stars)}, their tastes and allergies, and all their passport stamps${many(stamps)}`;
+    setAsking((cur) => (cur?.id === m.id ? { id: m.id, loses } : cur));
+  }
+
+  async function remove(m: ListMember) {
+    setBusy(true);
+    setError(null);
+    const { data, error } = await supabase.from("family_members").delete().eq("id", m.id).select("id");
+    setBusy(false);
+    if (error || !data?.length) return setError(`Couldn't delete ${m.name}: ${error?.message ?? "only the owner can do that"}.`);
+    setAsking(null);
+    await onChanged();
+  }
+
+  return (
+    <section aria-labelledby="family-list" className="mt-10">
+      <h3 id="family-list" className="font-display text-2xl font-semibold">Family list</h3>
+      <p className="mt-1 text-ink-soft">The names that rate recipes, collect passport stamps and have tastes. Only you can delete one.</p>
+      {error && <p role="alert" className="mt-3 rounded-lg bg-accent/10 p-3 text-accent">{error}</p>}
+      <ul className="mt-3 divide-y divide-rule rounded-2xl border border-rule bg-white/50">
+        {members.map((m) => {
+          const login = people.find((p) => p.memberId === m.id);
+          const open = asking?.id === m.id;
+          return (
+            <li key={m.id} className="p-3">
+              <div className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 text-lg font-semibold break-words">{m.name}{m.isKid && <span className="font-normal text-ink-soft"> (kid)</span>}</span>
+                {!open && (
+                  <button type="button" className="btn min-h-12 px-4 text-accent hover:bg-accent/10" disabled={busy} aria-label={`Delete ${m.name} from the family list`} onClick={() => void ask(m)}>
+                    Delete name
+                  </button>
+                )}
+              </div>
+              {open && (
+                <div role="alert" className="mt-2 rounded-xl bg-accent/10 p-3">
+                  <p className="text-lg font-semibold text-accent">Delete {m.name} for good?</p>
+                  <p className="mt-1">
+                    {asking.loses ? `This also deletes ${asking.loses}. It can't be undone.` : "Checking what would go with it…"}
+                  </p>
+                  {login && <p className="mt-1">{login.you ? "Your" : "Their"} login keeps working, but can't rate until you pick another name for it above.</p>}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" className="btn min-h-12 bg-accent px-4 text-paper" disabled={busy || !asking.loses} onClick={() => void remove(m)}>
+                      {busy ? "Deleting…" : `Yes, delete ${m.name}`}
+                    </button>
+                    <button type="button" className="btn-ghost min-h-12 px-6" disabled={busy} onClick={() => setAsking(null)}>Keep</button>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

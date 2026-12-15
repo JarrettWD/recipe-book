@@ -4,7 +4,9 @@
  * Called every minute by the "timer-push" pg_cron job (supabase/migrations/20261214000000_timer_push.sql),
  * which sends the x-timer-secret header; anyone else gets 401. Each call looks one minute ahead, waits
  * until each alarm or 2-minute heads-up is due, checks the timer is still running (not paused, cancelled
- * or finished in the app, which delete its row) and sends a Web Push to the phone that started it.
+ * or finished in the app, which delete its row) and sends a Web Push to the phone that started it. The phone
+ * must be one saved for that person (push_devices) at a real notification service, and the recipe must be in
+ * their own household's book; otherwise nothing is sent.
  * It also sends the morning slow-cooker reminders (cooker.ts).
  *
  * Secrets (Edge Functions -> Secrets): VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and optionally VAPID_SUBJECT.
@@ -28,7 +30,8 @@ interface Row {
   push_subscription: PushSubscriptionJSON | null;
   label: string;
   heads_up_sent_at: string | null;
-  recipes: { title: string; steps: Step[] } | null;
+  recipes: { title: string; steps: Step[]; household_id: string } | null;
+  profiles: { household_id: string } | null;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
@@ -69,7 +72,7 @@ Deno.serve(async (req) => {
 
   const { data, error } = await db
     .from("active_timers")
-    .select("id,recipe_id,step_n,user_id,ends_at,early_warning_min,push_subscription,label,heads_up_sent_at,recipes(title,steps)")
+    .select("id,recipe_id,step_n,user_id,ends_at,early_warning_min,push_subscription,label,heads_up_sent_at,recipes(title,steps,household_id),profiles(household_id)")
     .eq("status", "running")
     .not("push_subscription", "is", null)
     .lte("ends_at", horizon);
@@ -103,6 +106,17 @@ Deno.serve(async (req) => {
     const { data: claimed } = await claim.select("id");
     if (!claimed?.length) return `${row.id} ${kind}: skipped (changed or already sent)`;
 
+    const finish = async (outcome: string) => {
+      if (kind === "done") await db.from("active_timers").update({ status: "fired", fired_at: new Date().toISOString() }).eq("id", row.id);
+      return `${row.id} ${kind}: ${outcome}`;
+    };
+    if (!row.recipes || !row.profiles || row.recipes.household_id !== row.profiles.household_id) return finish("not sent: that recipe isn't in their book");
+    // The address as it was saved for this person, not the one sent along with the timer.
+    const { data: phone, error: phoneErr } = await db.from("push_devices").select("subscription")
+      .eq("endpoint", row.push_subscription?.endpoint ?? "").eq("profile_id", row.user_id).maybeSingle();
+    if (!phone) return finish(`not sent: ${phoneErr ? `couldn't look up the phone (${phoneErr.message})` : "that phone isn't saved for them"}`);
+    const address = phone.subscription as PushSubscriptionJSON;
+
     const steps = row.recipes?.steps ?? [];
     const idx = row.step_n != null ? steps.findIndex((s) => s.n === row.step_n) : -1;
     const next = idx >= 0 ? steps[idx + 1] : undefined;
@@ -126,18 +140,18 @@ Deno.serve(async (req) => {
 
     let outcome: string;
     try {
-      const r = await sendPush(row.push_subscription!, message, vapid, kind === "done" ? 3600 : 120);
+      const r = await sendPush(address, message, vapid, kind === "done" ? 3600 : 120);
       if (r.gone) {
         // That phone turned notifications off or reinstalled: forget its subscription everywhere.
         await db.from("active_timers").update({ push_subscription: null }).eq("user_id", row.user_id)
-          .eq("push_subscription->>endpoint", row.push_subscription!.endpoint);
+          .eq("push_subscription->>endpoint", address.endpoint);
+        await db.from("push_devices").delete().eq("endpoint", address.endpoint);
       }
       outcome = r.ok ? "sent" : `push service said ${r.status} ${r.detail}`;
     } catch (e) {
       outcome = `failed: ${(e as Error).message}`;
     }
-    if (kind === "done") await db.from("active_timers").update({ status: "fired", fired_at: new Date().toISOString() }).eq("id", row.id);
-    return `${row.id} ${kind}: ${outcome}`;
+    return finish(outcome);
   }));
 
   const reminded = await reminders;

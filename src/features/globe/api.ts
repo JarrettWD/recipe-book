@@ -48,8 +48,7 @@ export function fillWedges(pool: Country[]): Country[] {
 
 /** Calls spin-globe, turning its errors into a message the family can read. */
 async function call<T>(body: Record<string, unknown>): Promise<{ data?: T; error?: string; limitReached?: boolean }> {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const { data, error } = await supabase.functions.invoke<T>("spin-globe", { body: { ...body, tz } });
+  const { data, error } = await supabase.functions.invoke<T>("spin-globe", { body });
   if (!error && data) return { data };
   let message = error?.message ?? "Something went wrong.";
   let limitReached = false;

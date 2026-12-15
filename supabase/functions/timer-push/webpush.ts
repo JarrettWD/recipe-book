@@ -21,6 +21,13 @@ export interface Vapid {
 
 const enc = new TextEncoder();
 
+/**
+ * The notification services phones and browsers really use: Google (Android, Chrome), Mozilla, Apple and
+ * Microsoft. Anything else isn't a phone. The same list is in the database (push_address_ok).
+ */
+const PUSH_SERVICES = /^https:\/\/(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|([a-z0-9-]+\.)*push\.apple\.com|([a-z0-9-]+\.)+notify\.windows\.com)\//;
+export const pushAddressOk = (address: unknown): boolean => typeof address === "string" && PUSH_SERVICES.test(address);
+
 export function b64url(bytes: Uint8Array): string {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
@@ -112,9 +119,12 @@ export interface PushResult {
 }
 
 export async function sendPush(sub: PushSubscriptionJSON, message: unknown, vapid: Vapid, ttlSec = 600): Promise<PushResult> {
+  if (!pushAddressOk(sub.endpoint)) throw new Error("not a phone notification address");
   const body = await encrypt(enc.encode(JSON.stringify(message)), sub);
   const res = await fetch(sub.endpoint, {
     method: "POST",
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
     headers: {
       Authorization: await vapidHeader(sub.endpoint, vapid),
       "Content-Encoding": "aes128gcm",

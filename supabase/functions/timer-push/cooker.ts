@@ -3,8 +3,9 @@
  * On the morning of a day with a 🍲 recipe on the plan, the people chosen on the planner get
  * "Start the Beef Stew by 9:30 to eat at 5:30": start time = dinner time − the recipe's cook time.
  * Sent at 7:00 (or 30 minutes before the start, if that's earlier); a dish planned later in the day
- * gets its reminder straight away, as long as it's before dinner. Each planned dish gets one reminder
- * (cooker_reminders), claimed before sending so two runs can't both send it.
+ * gets its reminder straight away, as long as it's before dinner. Each phone gets one reminder for each
+ * planned dish (cooker_reminders): claimed first, so two runs can't both send it, and marked as sent only
+ * when the phone's notification service accepted it. If that fails, the next run (a minute later) tries once more.
  */
 // deno-lint-ignore-file no-explicit-any
 import { sendPush, type PushSubscriptionJSON, type Vapid } from "./webpush.ts";
@@ -73,7 +74,7 @@ export async function cookerReminders(db: any, vapid: Vapid): Promise<string[]> 
 
     const { data: rows, error: rowsErr } = await db
       .from("meal_plan")
-      .select("id, recipe_id, recipes(title, cook_min, total_min, weeknight_tags), cooker_reminders(meal_plan_id)")
+      .select("id, recipe_id, recipes(title, cook_min, total_min, weeknight_tags)")
       .eq("household_id", s.household_id)
       .eq("day", day)
       .eq("slot", "dinner")
@@ -84,32 +85,35 @@ export async function cookerReminders(db: any, vapid: Vapid): Promise<string[]> 
     }
     for (const row of (rows ?? []) as any[]) {
       const r = row.recipes;
-      const already = Array.isArray(row.cooker_reminders) ? row.cooker_reminders.length > 0 : !!row.cooker_reminders;
-      if (!r || already || !(r.weeknight_tags ?? []).includes("slow_cooker")) continue;
+      if (!r || !(r.weeknight_tags ?? []).includes("slow_cooker")) continue;
       const msg = reminderFor({ nowMin, dinnerMin, cookMin: r.cook_min ?? r.total_min ?? null, title: r.title });
       if (!msg) continue;
 
-      // Claim it first: a second run (or an overlapping one) can't send it again.
-      const { error: claimErr } = await db.from("cooker_reminders").insert({ meal_plan_id: row.id });
-      if (claimErr) continue;
-
-      // The chosen people's phones (only people still in this family).
-      const { data: devices } = await db
+      // The chosen people's phones with reminders on (only people still in this family).
+      const { data: devices, error: devErr } = await db
         .from("push_devices")
         .select("endpoint, subscription, profiles!inner(household_id)")
         .in("profile_id", s.remind_profiles)
+        .eq("reminders", true)
         .eq("profiles.household_id", s.household_id);
-      let sent = 0;
+      if (devErr) out.push(`reminder ${row.id}: couldn't read the phones: ${devErr.message}`);
       for (const d of (devices ?? []) as { endpoint: string; subscription: PushSubscriptionJSON }[]) {
+        const { data: mine, error: claimErr } = await db.rpc("claim_cooker_reminder", { p_meal: row.id, p_endpoint: d.endpoint });
+        if (claimErr) out.push(`reminder ${row.id}: couldn't claim it: ${claimErr.message}`);
+        if (mine !== true) continue; // sent already, being sent, or failed twice
+        let outcome: string;
         try {
           const res = await sendPush(d.subscription, { kind: "reminder", id: row.id, ...msg, url: `/recipe-book/book/${row.recipe_id}` }, vapid, 4 * 3600);
           if (res.gone) await db.from("push_devices").delete().eq("endpoint", d.endpoint);
-          if (res.ok) sent++;
+          if (res.ok) {
+            const { error } = await db.from("cooker_reminders").update({ sent_at: new Date().toISOString() }).eq("meal_plan_id", row.id).eq("endpoint", d.endpoint);
+            outcome = error ? `sent, but not marked: ${error.message}` : "sent";
+          } else outcome = `push service said ${res.status} ${res.detail}`;
         } catch (e) {
-          console.error("reminder push failed:", (e as Error).message);
+          outcome = `failed: ${(e as Error).message}`;
         }
+        out.push(`reminder ${row.id}: "${msg.body}" ${outcome}`);
       }
-      out.push(`reminder ${row.id}: "${msg.body}" to ${sent} of ${devices?.length ?? 0} phones`);
     }
   }
   return out;

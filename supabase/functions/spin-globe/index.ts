@@ -4,21 +4,23 @@
 //   -> { fact, source }  One kid-friendly fun fact about the country and its food, checked with web
 //      search on Wikipedia: only kept when its source is a page the search really found,
 //      otherwise { fact: null }. Saved per country (country_facts), so the next spin reads it from there.
-// POST { mode: "dishes", country, tz? }  (not viewers; counts as one Moose question)
+//      Every lookup counts, found or not, up to households.fact_daily_limit a day for the household.
+// POST { mode: "dishes", country }  (not viewers; counts as one Moose question)
 //   -> { dishes: [{ name, what, kids, heads_up }], remaining, limit }  3 kid-friendly classics from there,
 //      with the family's taste profiles and allergies in mind.
-// POST { mode: "quiz", country, tz? }  (not viewers; counts as one Moose question)
+// POST { mode: "quiz", country }  (not viewers; counts as one Moose question)
 //   -> { questions: [{ q, choices[3], answer, fact, source }], remaining, limit }  Checked like the facts:
 //      each question is kept only when its source is a page the search found.
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { countryByCode } from "../../../src/features/passport/countries.ts";
+import { householdDay, takeDaily } from "../_shared/limits.ts";
+import { SAVED_ONLY_RULE, wrap } from "../_shared/untrusted.ts";
 
 const MODEL = "claude-sonnet-5-5";
 // Britannica blocks the search tool (any search that lists it is refused), so facts come from Wikipedia.
 const FACT_SITES = ["en.wikipedia.org"];
-const NEW_FACTS_PER_DAY = 40;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -31,14 +33,6 @@ const json = (body: unknown, status = 200) =>
 class HttpError extends Error {
   constructor(public status: number, message: string, public extra: Record<string, unknown> = {}) {
     super(message);
-  }
-}
-
-function today(tz: unknown): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: typeof tz === "string" ? tz : "UTC" }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
   }
 }
 
@@ -153,7 +147,7 @@ function dishesPrompt(name: string, who: string, kid: boolean, tastes: string) {
   return `You are Moose, the friendly cooking helper (a cheerful moose chef) in the Deschamps family's recipe book app. The kids just spun the globe and it landed on ${name}. ${who}${kid ? " (a kid)" : ""} asked you for dishes to try.
 
 Suggest exactly 3 classic, well-known dishes from ${name} that kids usually like and a family could make at home on a weeknight. Real dishes people there actually eat, not made-up fusion.
-${tastes ? `\nThe family's taste profiles:\n${tastes}\n- Pick dishes that avoid everyone's allergies and won't-eat foods where you can. If a classic dish usually contains someone's allergen or won't-eat food (count hidden sources: fish sauce, peanuts in sauces, gluten in soy sauce, egg in noodles, dairy in sauces), say so plainly by name in "heads_up" with an easy swap. Allergies are never played down.\n` : ""}
+${tastes ? `\nThe family's taste profiles:\n${wrap("taste_profiles", tastes)}\n- ${SAVED_ONLY_RULE}\n- Pick dishes that avoid everyone's allergies and won't-eat foods where you can. If a classic dish usually contains someone's allergen or won't-eat food (count hidden sources: fish sauce, peanuts in sauces, gluten in soy sauce, egg in noodles, dairy in sauces), say so plainly by name in "heads_up" with an easy swap. Allergies are never played down.\n` : ""}
 For each dish:
 - "name": its usual name, with an English name in brackets if needed, e.g. "Lomo saltado (beef and potato stir-fry)". At most 60 characters.
 - "what": what it is, in one short sentence a kid understands (at most 20 words).
@@ -188,6 +182,7 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   });
   let counted: { profile: string; day: string } | null = null;
+  let asked = false; // Claude was called: from here on the question counts, whatever happens
 
   try {
     // 1. Who is asking? A signed-in member of a household.
@@ -219,13 +214,9 @@ Deno.serve(async (req) => {
       const weekOld = saved && Date.now() - new Date(saved.checked_at).getTime() > 7 * 864e5;
       if (saved && (saved.fact || !weekOld)) return json({ fact: saved.fact, source: saved.source_url });
 
-      const since = new Date(Date.now() - 864e5).toISOString();
-      const { count } = await admin
-        .from("country_facts")
-        .select("country", { count: "exact", head: true })
-        .eq("household_id", me.household_id)
-        .gte("checked_at", since);
-      if ((count ?? 0) >= NEW_FACTS_PER_DAY) return json({ fact: null, source: null, later: true });
+      // Counted before looking it up, in one step, and never given back.
+      const today = await takeDaily(admin, me.household_id, "fact");
+      if (!today.allowed) return json({ fact: null, source: null, later: true });
 
       const { answer, checked } = await ask(client, factPrompt(country.name), true, "low");
       const source = checked(answer.source_url);
@@ -237,7 +228,7 @@ Deno.serve(async (req) => {
     }
 
     // 3. Moose's dishes and the quiz count as one Moose question each.
-    const day = today(body.tz);
+    const day = await householdDay(admin, me.household_id);
     const { data: take, error: takeErr } = await admin.rpc("moose_take_question", { p_profile: me.id, p_day: day }).single();
     if (takeErr) throw new HttpError(500, `Couldn't check today's questions: ${takeErr.message}`);
     const t = take as { allowed: boolean; used: number; daily_limit: number };
@@ -263,6 +254,7 @@ Deno.serve(async (req) => {
         const tp = (Array.isArray(r.taste_profiles) ? r.taste_profiles[0] : r.taste_profiles) as Omit<Taste, "name"> | null;
         return tp ? [{ name: r.display_name, ...tp }] : [];
       });
+      asked = true;
       const { answer } = await ask(client, dishesPrompt(country.name, me.display_name, me.role === "kid", tastesText(tastes)), false, "low");
       const dishes = (Array.isArray(answer.dishes) ? answer.dishes : [])
         .map((d: Record<string, unknown>) => ({ name: str(d?.name, 60), what: str(d?.what, 200), kids: str(d?.kids, 160), heads_up: str(d?.heads_up, 500) }))
@@ -273,6 +265,7 @@ Deno.serve(async (req) => {
     }
 
     // Quiz: keep only questions whose source the search really found.
+    asked = true;
     const { answer, checked } = await ask(client, quizPrompt(country.name), true, "medium");
     const questions = (Array.isArray(answer.questions) ? answer.questions : [])
       .map((x: Record<string, unknown>) => {
@@ -286,8 +279,7 @@ Deno.serve(async (req) => {
     if (questions.length < 2) throw new HttpError(502, "Moose couldn't check enough quiz questions this time. Try again.");
     return json({ questions, ...left });
   } catch (e) {
-    // Moose didn't answer: don't count the question.
-    if (counted && !(e instanceof HttpError && e.extra.limitReached)) {
+    if (counted && !asked) {
       await admin.rpc("moose_give_back", { p_profile: counted.profile, p_day: counted.day });
     }
     if (e instanceof HttpError) return json({ error: e.message, ...e.extra }, e.status);

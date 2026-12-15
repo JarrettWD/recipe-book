@@ -30,7 +30,7 @@ export function SidesSheet({ recipe, onClose }: { recipe: BookRecipe; onClose: (
     setBusy(true);
     setError(null);
     const { data, error } = await supabase.functions.invoke<{ sides: Side[]; remaining: number }>("ask-moose", {
-      body: { mode: "sides", recipeId: recipe.id, not: (sides ?? []).map((s) => s.name), tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      body: { mode: "sides", recipeId: recipe.id, not: (sides ?? []).map((s) => s.name) },
     });
     setBusy(false);
     if (!error && data) {

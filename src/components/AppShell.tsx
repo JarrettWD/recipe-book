@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { canEdit, isOwner, isViewer, useAuth } from "../lib/auth";
-import { supabase } from "../lib/supabase";
+import { signOut } from "../lib/signOut";
+import { keepPhoneSaved } from "../features/cook/push";
 import { SignIn } from "../features/auth/SignIn";
 import { NotLinked } from "../features/auth/NotLinked";
 import { ChangePassword } from "../features/auth/ChangePassword";
@@ -13,6 +14,11 @@ export function AppShell() {
   const { loading, session, profile } = useAuth();
   const location = useLocation();
   const inCookMode = location.pathname.startsWith("/cook/");
+  // Signed in (again) on a phone that allows notifications: its reminders and timer alerts are theirs now.
+  const myId = profile?.id;
+  useEffect(() => {
+    if (myId) void keepPhoneSaved();
+  }, [myId]);
 
   if (loading) {
     return <div className="grid min-h-dvh place-items-center text-ink-soft">Opening the book…</div>;
@@ -110,7 +116,7 @@ export function AppShell() {
             <button
               type="button"
               className={`tap grid place-items-center rounded-lg px-2 whitespace-nowrap text-ink-soft hover:bg-paper-deep sm:px-3 ${more ? "max-sm:hidden" : ""}`}
-              onClick={() => supabase.auth.signOut()}
+              onClick={() => void signOut()}
               aria-label="Sign out"
               title="Sign out"
             >
@@ -170,7 +176,7 @@ function MoreMenu({ owner }: { owner: boolean }) {
               <span aria-hidden className="text-xl">👥</span> People
             </NavLink>
           )}
-          <button type="button" role="menuitem" className={`${row} text-ink-soft`} onClick={() => supabase.auth.signOut()}>
+          <button type="button" role="menuitem" className={`${row} text-ink-soft`} onClick={() => void signOut()}>
             <span aria-hidden className="text-xl">🚪</span> Sign out
           </button>
         </div>

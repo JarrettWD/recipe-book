@@ -30,6 +30,8 @@ type Stage =
   | { kind: "finding"; since: number }
   | { kind: "failed"; message: string; details: string; retry: "upload" | "find" }
   | { kind: "list" }
+  /** The ones that look right, for a quick look before they're all saved */
+  | { kind: "confirm" }
   | { kind: "saving"; done: number; of: number }
   | { kind: "reviewing"; queue: number[]; at: number }
   | { kind: "done" };
@@ -158,12 +160,15 @@ export function PdfImport({ file, family, onFamilyChange, chapters, profile, onC
     !x.uncertain?.length && !!x.title?.trim() && (x.ingredients?.length ?? 0) > 0 && chapters.some((c) => c.name === x.suggested_chapter);
   const doneRow = (row: Row) => (row.pick && !row.saved && !row.skipped && row.read.kind === "done" ? row.read.x : null);
 
-  async function saveAllThatLookRight() {
+  const easyRows = () => rows.map((row, i) => [row, i] as const).filter(([row]) => {
+    const x = doneRow(row);
+    return x && looksRight(x);
+  });
+
+  /** Saves the ones ticked in the quick check; the rest go to the full review. */
+  async function saveTicked(ticked: Set<number>) {
     setError(null);
-    const easy = rows.map((row, i) => [row, i] as const).filter(([row]) => {
-      const x = doneRow(row);
-      return x && looksRight(x);
-    });
+    const easy = easyRows().filter(([, i]) => ticked.has(i));
     setStage({ kind: "saving", done: 0, of: easy.length });
     for (const [n, [row, i]] of easy.entries()) {
       const x = (row.read as { x: Extraction }).x;
@@ -249,6 +254,15 @@ export function PdfImport({ file, family, onFamilyChange, chapters, profile, onC
         }}
       />
     );
+  } else if (stage.kind === "confirm") {
+    body = (
+      <QuickCheck
+        items={easyRows().map(([row, i]) => ({ i, row, x: (row.read as { x: Extraction }).x }))}
+        others={rows.filter((row) => { const x = doneRow(row); return x && !looksRight(x); }).length}
+        onSave={saveTicked}
+        onBack={() => { setStage({ kind: "list" }); scrollTop(); }}
+      />
+    );
   } else if (stage.kind === "done") {
     body = <Summary rows={rows} onAnother={onClose} />;
   } else {
@@ -262,7 +276,7 @@ export function PdfImport({ file, family, onFamilyChange, chapters, profile, onC
         onPatch={patch}
         onRead={() => readAll(rows.map((r, i) => (r.pick && r.read.kind !== "done" ? i : -1)).filter((i) => i >= 0), rows)}
         onRetry={(i) => readAll([i], rows, rows.length === 1)}
-        onSaveAll={saveAllThatLookRight}
+        onSaveAll={() => { setStage({ kind: "confirm" }); scrollTop(); }}
         onCheck={startChecks}
       />
     );
@@ -439,7 +453,7 @@ function FoundList({ rows, stage, family, onFamilyChange, looksRight, onPatch, o
           <div className="flex flex-col gap-2 sm:flex-row">
             {easy > 0 ? (
               <button type="button" className="btn-primary text-lg" onClick={onSaveAll}>
-                Save all that look right ({easy}){toCheck > 0 && ", then check the rest"}
+                Save all that look right ({easy})…
               </button>
             ) : (
               <button type="button" className="btn-primary text-lg" onClick={onCheck}>Check {toCheck === 1 ? "the recipe" : `the ${toCheck} recipes`}</button>
@@ -448,6 +462,65 @@ function FoundList({ rows, stage, family, onFamilyChange, looksRight, onPatch, o
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Before "Save all that look right" saves anything: what was read, to glance over, with a tick for each. */
+function QuickCheck({ items, others, onSave, onBack }: {
+  items: { i: number; row: Row; x: Extraction }[];
+  others: number;
+  onSave: (ticked: Set<number>) => void;
+  onBack: () => void;
+}) {
+  const [ticked, setTicked] = useState(() => new Set(items.map((it) => it.i)));
+  const toggle = (i: number) => setTicked((cur) => {
+    const next = new Set(cur);
+    if (!next.delete(i)) next.add(i);
+    return next;
+  });
+  const toReview = items.length - ticked.size + others;
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-2xl font-semibold">Quick check before saving</h3>
+        <p className="mt-1 text-ink-soft">Nothing is saved yet. Tap “See the recipe” to look one over, and untick any that aren't right: you'll check those one by one after.</p>
+      </div>
+      <ul className="space-y-2" aria-label="Recipes to save">
+        {items.map(({ i, row, x }) => (
+          <li key={i} className={`rounded-xl border bg-paper p-3 ${ticked.has(i) ? "border-rule" : "border-rule/60 opacity-70"}`}>
+            <label className="flex min-h-12 cursor-pointer items-start gap-3">
+              <input type="checkbox" className="mt-1 size-7 shrink-0 accent-accent" checked={ticked.has(i)} onChange={() => toggle(i)} />
+              <span className="min-w-0">
+                <span className="block font-display text-lg leading-snug font-semibold break-words">{x.title}</span>
+                <span className="block text-sm text-ink-soft">
+                  {[x.suggested_chapter, `${x.ingredients.length} ingredients`, `${x.steps.length} ${x.steps.length === 1 ? "step" : "steps"}`, pagesLabel(row.r)].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+            </label>
+            <details className="mt-1">
+              <summary className="tap flex cursor-pointer items-center font-semibold text-accent underline underline-offset-4">See the recipe</summary>
+              <div className="grid gap-4 border-t border-rule pt-3 sm:grid-cols-2">
+                <ul className="list-disc space-y-1 pl-5">
+                  {x.ingredients.map((g, n) => <li key={n}>{[g.qty, g.unit, g.item].filter(Boolean).join(" ")}{g.prep && `, ${g.prep}`}</li>)}
+                </ul>
+                <ol className="list-decimal space-y-1.5 pl-6">
+                  {x.steps.map((s, n) => <li key={n}>{s.text}</li>)}
+                </ol>
+              </div>
+              {x.notes && <p className="mt-3 whitespace-pre-line text-ink-soft"><span className="font-semibold">Notes:</span> {x.notes}</p>}
+            </details>
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button type="button" className="btn-primary min-h-14 text-lg" onClick={() => onSave(ticked)}>
+          {ticked.size
+            ? `Save ${ticked.size === 1 ? "this recipe" : `these ${ticked.size} recipes`}${toReview ? `, then check ${toReview} more` : ""}`
+            : `Check ${toReview === 1 ? "it" : `all ${toReview}`} one by one`}
+        </button>
+        <button type="button" className="btn-ghost min-h-14 px-6 text-lg" onClick={onBack}>Back</button>
+      </div>
     </div>
   );
 }

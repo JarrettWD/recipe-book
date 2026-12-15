@@ -3,12 +3,15 @@
 // POST { recipeIds?: string[] } — Owner or Editor. Claude reads each recipe (title, times, ingredients,
 // method) and picks its busy-weeknight tags: ⚡ quick, 🍲 slow_cooker, ❄️ make_ahead. Quick always
 // follows the recipe's times when they're known (30 minutes or less). Saves recipes.weeknight_tags.
+// Each call counts, up to households.tagging_daily_limit a day for the household.
 // Without recipeIds: every recipe in the family's book (up to 60). Used once to tag the recipes that
 // were in the book before tags existed; new imports get theirs from extract-recipe.
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { cleanWeeknightTags, WEEKNIGHT_RULE } from "../../../src/lib/weeknight.ts";
+import { takeDaily } from "../_shared/limits.ts";
+import { SAVED_ONLY_RULE, wrap } from "../_shared/untrusted.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const MAX_RECIPES = 60;
@@ -22,7 +25,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
 class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public extra: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -49,7 +52,8 @@ const SCHEMA = {
 
 const SYSTEM = `You tag a family's recipes to help on busy weeknights. For every recipe given, answer with its id and the tags that honestly fit (often none).
 ${WEEKNIGHT_RULE}
-Judge from the method itself (e.g. "cook on low 8 hours" means slow cooker; "refrigerate overnight" or "freezes well" in the notes suggests make-ahead). Never guess a slow cooker that the recipe doesn't use.`;
+Judge from the method itself (e.g. "cook on low 8 hours" means slow cooker; "refrigerate overnight" or "freezes well" in the notes suggests make-ahead). Never guess a slow cooker that the recipe doesn't use.
+${SAVED_ONLY_RULE}`;
 
 type R = {
   id: string;
@@ -102,9 +106,12 @@ Deno.serve(async (req) => {
           .filter(Boolean).join(", ") || "times not given";
         const ings = (r.ingredients ?? []).map((i) => i.item).filter(Boolean).slice(0, 25).join(", ");
         const steps = (r.steps ?? []).map((s, i) => `${i + 1}. ${s.text ?? ""}`).join(" ").slice(0, 2500);
-        return `<recipe id="${r.id}">\nTitle: ${r.title}\nTimes: ${times}\nIngredients: ${ings}\nMethod: ${steps}\nNotes: ${(r.notes ?? "").slice(0, 600) || "none"}\n</recipe>`;
+        return `Recipe id: ${r.id}\n${wrap("recipe", `Title: ${r.title}\nTimes: ${times}\nIngredients: ${ings}\nMethod: ${steps}\nNotes: ${(r.notes ?? "").slice(0, 600) || "none"}`)}`;
       })
       .join("\n\n");
+
+    const t = await takeDaily(admin, me.household_id, "tagging");
+    if (!t.allowed) throw new HttpError(429, `Recipes were already tagged ${t.limit} times today. Try again tomorrow.`, { limitReached: true, limit: t.limit });
 
     const client = new Anthropic({ apiKey });
     let response;
@@ -142,7 +149,7 @@ Deno.serve(async (req) => {
     }
     return json({ tagged });
   } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    if (e instanceof HttpError) return json({ error: e.message, ...e.extra }, e.status);
     console.error(e);
     return json({ error: `Something went wrong: ${(e as Error).message}` }, 500);
   }

@@ -81,10 +81,10 @@ export async function turnOnPush(): Promise<string | null> {
     if (answer !== "granted") return answer === "denied" ? "Notifications are blocked. You can allow them in the phone's settings for this app." : null;
     const sub = await subscription(true);
     if (!sub) return "This phone couldn't set up notifications. The timers still ring while the app is open.";
-    await sync(true);
     // The same step also signs this phone up for slow-cooker reminders (it gets them only if it's on the list).
     localStorage.removeItem(REMINDER_OFF_KEY);
-    await savePhone(sub);
+    await savePhone(sub, true);
+    await sync(true);
     return null;
   } catch (e) {
     closePushOffer();
@@ -97,33 +97,37 @@ export async function turnOnPush(): Promise<string | null> {
 /*
  * One phone, one step: timers and reminders share this phone's notification permission and push address.
  * Allowing alerts in Cook mode or tapping "Turn on notifications on this phone" on the plan both turn on both.
- * The reminder job (timer-push/cooker.ts) reads push_devices; timers send the address with each timer.
+ * Both only go to phones saved for that person (push_devices); "Turn off" keeps the phone saved, without
+ * reminders, so that its timers still work. Signing out forgets the phone.
  */
 const REMINDER_KEY = "plan-reminder-endpoint";
 /** Set when someone tapped "Turn off" for reminders on this phone: don't sign it up again by itself. */
 const REMINDER_OFF_KEY = "plan-reminder-off";
 
-/** Saves this phone's push address for the person signed in (push_devices). */
-async function savePhone(sub: PushSubscription): Promise<string | null> {
-  const { error } = await supabase.rpc("save_push_device", { sub: sub.toJSON() });
+/** Saves this phone's push address for the person signed in. `reminders`: on, off, or leave it as it is. */
+async function savePhone(sub: PushSubscription, reminders?: boolean): Promise<string | null> {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) return "Please sign in first.";
+  const { error } = await supabase.rpc("save_push_device", { sub: sub.toJSON(), ...(reminders === undefined ? {} : { p_reminders: reminders }) });
   if (error) return `Couldn't save this phone: ${error.message}`;
   localStorage.setItem(REMINDER_KEY, sub.endpoint);
+  localStorage.setItem(`${REMINDER_KEY}-user`, data.session.user.id);
   return null;
 }
 
 /**
- * Phones that already allow notifications (e.g. alerts turned on in Cook mode before reminders existed,
- * or a new push address) are saved for reminders without another tap, unless reminders were turned off here.
+ * Phones that already allow notifications (after signing in again, or with a new push address) are saved
+ * without another tap; without reminders if those were turned off here.
  */
 export async function keepPhoneSaved(): Promise<void> {
   try {
-    if (computeState() !== "on" || localStorage.getItem(REMINDER_OFF_KEY)) return;
+    if (computeState() !== "on") return;
     const sub = await subscription(false);
     const { data } = await supabase.auth.getSession();
     if (!sub || !data.session) return;
     const savedFor = localStorage.getItem(`${REMINDER_KEY}-user`);
     if (localStorage.getItem(REMINDER_KEY) === sub.endpoint && savedFor === data.session.user.id) return;
-    if (!(await savePhone(sub))) localStorage.setItem(`${REMINDER_KEY}-user`, data.session.user.id);
+    await savePhone(sub, localStorage.getItem(REMINDER_OFF_KEY) ? false : undefined);
   } catch {
     /* tried again next time */
   }
@@ -132,12 +136,31 @@ export async function keepPhoneSaved(): Promise<void> {
 /** Is this phone saved for the signed-in person's slow-cooker reminders? */
 export async function reminderPhoneOn(): Promise<boolean> {
   try {
-    if (computeState() !== "on") return false;
+    if (computeState() !== "on" || localStorage.getItem(REMINDER_OFF_KEY)) return false;
     const sub = await subscription(false);
     return !!sub && localStorage.getItem(REMINDER_KEY) === sub.endpoint;
   } catch {
     return false;
   }
+}
+
+/**
+ * Before signing out: this phone stops getting the person's reminders and timer alerts. If the book can't be
+ * reached to say so, the phone gives up its push address instead, so nothing can arrive either way.
+ */
+export async function forgetPhone(): Promise<void> {
+  const sub = await subscription(false).catch(() => null);
+  const timerIds = Object.keys(synced);
+  synced = {};
+  saveSynced();
+  localStorage.removeItem(REMINDER_KEY);
+  localStorage.removeItem(`${REMINDER_KEY}-user`);
+  const soon = () => AbortSignal.timeout(5000);
+  if (timerIds.length) await supabase.from("active_timers").delete().in("id", timerIds).abortSignal(soon());
+  if (!sub) return;
+  const { data, error } = await supabase.from("push_devices").delete().eq("endpoint", sub.endpoint).select("endpoint").abortSignal(soon());
+  // No error but nothing deleted can also mean the sign-in had lapsed: give the address up to be sure.
+  if (error || !data?.length) await sub.unsubscribe();
 }
 
 /** Must run straight from a tap: asks the phone, then saves it for the person signed in (push_devices). */
@@ -154,7 +177,7 @@ export async function turnOnReminders(): Promise<string | null> {
     localStorage.removeItem(REMINDER_OFF_KEY);
     localStorage.setItem(ASKED_KEY, "1"); // Cook mode won't ask again: its alerts are on too
     refresh();
-    const problem = await savePhone(sub);
+    const problem = await savePhone(sub, true);
     if (!problem) await sync(true); // any timer already running gets its lock-screen alarm
     return problem;
   } catch (e) {
@@ -166,11 +189,12 @@ export async function turnOnReminders(): Promise<string | null> {
 export async function turnOffReminders(): Promise<string | null> {
   try {
     const sub = await subscription(false);
-    localStorage.removeItem(REMINDER_KEY);
+    if (sub) {
+      const problem = await savePhone(sub, false);
+      if (problem) return problem;
+    }
     localStorage.setItem(REMINDER_OFF_KEY, "1");
-    if (!sub) return null;
-    const { error } = await supabase.from("push_devices").delete().eq("endpoint", sub.endpoint);
-    return error ? `Couldn't forget this phone: ${error.message}` : null;
+    return null;
   } catch (e) {
     return (e as Error).message;
   }
@@ -230,6 +254,7 @@ async function doSync(force: boolean) {
   const { data: auth } = await supabase.auth.getSession();
   const userId = auth.session?.user.id;
   if (!sub || !userId) return;
+  await keepPhoneSaved(); // alarms only go to a phone that's saved for this person
   const json = sub.toJSON();
   const rows = changed.map((t) => ({
     id: t.id,

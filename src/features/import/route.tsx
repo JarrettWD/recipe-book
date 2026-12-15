@@ -106,17 +106,16 @@ export function Component() {
   pickedRef.current = picked;
   useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
 
-  // A link from "Try something new": read it straight away.
+  // A link that came with the address (from "Try something new"): show it, and wait for a tap on "Import".
+  // Anyone can make such a link, so opening one must never read a page or use up an import by itself.
   const location = useLocation();
-  const tookLink = useRef(false);
+  const [offered, setOffered] = useState<string | null>(null);
   useEffect(() => {
-    const link = new URLSearchParams(location.search).get("url");
-    if (!link || tookLink.current || !canEdit(profile)) return;
-    tookLink.current = true;
+    const link = new URLSearchParams(location.search).get("url")?.trim();
+    if (!link || !canEdit(profile)) return;
     navigate("/import", { replace: true });
-    setUrl(link);
-    setSharedNote("Recipe idea — reading it now. Check it over, pick a chapter, then save.");
-    void readRecipe(undefined, link);
+    if (/^https?:\/\/\S+$/i.test(link) && URL.canParse(link)) setOffered(new URL(link).href);
+    else setSharedNote("That link isn't a web page we can read. Paste the recipe's link below instead.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search]);
 
@@ -344,6 +343,21 @@ export function Component() {
         <p role="status" className="mt-3 rounded-lg border border-rule bg-paper-deep/60 p-3 font-semibold">
           <span aria-hidden>📥 </span>{sharedNote}
         </p>
+      )}
+
+      {offered && (
+        <section aria-labelledby="offered" className="mt-4 rounded-2xl border-2 border-accent/50 bg-white/60 p-4">
+          <h3 id="offered" className="text-xl font-semibold">Import this recipe?</h3>
+          <p className="mt-1 text-lg font-semibold">{new URL(offered).hostname.replace(/^www\./, "")}</p>
+          <p className="max-h-28 overflow-y-auto break-all text-ink-soft">{offered}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className="btn-primary min-h-14 flex-1 text-lg sm:flex-none sm:px-10" disabled={busy}
+              onClick={() => { setUrl(offered); setOffered(null); void readRecipe(undefined, offered); }}>
+              Import
+            </button>
+            <button type="button" className="btn-ghost min-h-14 px-6 text-lg" onClick={() => setOffered(null)}>Not now</button>
+          </div>
+        </section>
       )}
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2 lg:gap-6">

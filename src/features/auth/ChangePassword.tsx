@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "../../lib/supabase";
+import { signOut } from "../../lib/signOut";
 import { useAuth } from "../../lib/auth";
 
 const MIN = 8;
@@ -67,7 +68,7 @@ export function ChangePassword() {
           </button>
         </form>
         <button type="button" className="tap mt-4 w-full rounded-lg text-ink-soft underline-offset-4 hover:underline"
-          onClick={() => supabase.auth.signOut()}>
+          onClick={() => void signOut()}>
           Sign out
         </button>
       </div>

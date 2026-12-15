@@ -1,24 +1,28 @@
 /*
  * ask-moose: the in-app cooking helper. Answers questions about one recipe, in a friendly, short way.
  *
- * POST { recipeId, messages: [{ role: "user" | "moose", text }], tz? }
+ * POST { recipeId, messages: [{ role: "user" | "moose", text }] }
  *   -> { answer, remaining, limit }
- * POST { mode: "leftovers", recipeId? | leftover?: "half a roast chicken and rice", tz? }
+ * POST { mode: "leftovers", recipeId? | leftover?: "half a roast chicken and rice" }
  *   -> { leftovers: { fridge, freezer, tip, ideas: [{ name, why, need[], steps[] }] }, remaining, limit }
  *   3 ways to turn leftovers into a different meal, with how long they keep. Counts as one question.
- * POST { mode: "sides", recipeId, not?: ["Garlic Bread"], tz? }   (Owner and Editor)
+ * POST { mode: "sides", recipeId, not?: ["Garlic Bread"] }   (Owner and Editor)
  *   -> { sides: [{ name, why, recipe_id }], remaining, limit }
  *   3 sides that suit the dish and the family; recipe_id when it's a recipe already in the book. One question.
  *   -> 429 { error, limitReached: true, limit } when today's questions are used up.
  *
  * Only signed-in members of the recipe's household. The recipe and its family notes are read here (with the
  * admin key, checked against the caller's household), so the app only sends the recipe id and the chat so far.
+ * A question counts as soon as Claude is asked, even if the answer fails (it costs money either way); it's only
+ * given back when something goes wrong before that. Days follow the family's saved time zone (plan_settings).
  * Nothing is saved except a count of questions per person per day (moose_usage).
  */
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 // The app's own taste matcher (hidden allergens too), so a suggestion is checked the same way as a recipe.
 import { someoneWontEat, type TasteProfile } from "../../../src/features/tastes/match.ts";
+import { householdDay } from "../_shared/limits.ts";
+import { SAVED_ONLY_RULE, wrap } from "../_shared/untrusted.ts";
 
 // Same model as the recipe reader (extract-recipe).
 const MODEL = "claude-sonnet-5-5";
@@ -60,15 +64,6 @@ function checkMessages(raw: unknown): Msg[] {
   if (!last || last.role !== "user") throw new HttpError(400, "Ask Moose a question first.");
   if (last.text.length > MAX_QUESTION) throw new HttpError(400, `That's a long question! Keep it under ${MAX_QUESTION} letters.`);
   return msgs;
-}
-
-/** Today's date where the person is (falls back to UTC). */
-function today(tz: unknown): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: typeof tz === "string" ? tz : "UTC" }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
 }
 
 type Recipe = {
@@ -137,7 +132,7 @@ function familyRules(tastes: Taste[]): string {
   const family = tastesText(tastes);
   return family ? `
 The family's taste profiles (who's eating):
-${family}
+${wrap("taste_profiles", family)}
 - Use these to suggest swaps for whoever is eating, by name (e.g. "for Nomi, leave out the mushrooms and add zucchini").
 - Allergies come first and are never played down. Count ingredients that usually contain an allergen as containing it (Worcestershire sauce and Caesar dressing: fish/anchovy; soy sauce, beer and most breadcrumbs: gluten; pesto: nuts; mayonnaise: egg; most chocolate: milk). If one is in the recipe, say plainly "this recipe has <allergen> (in <ingredient>)" and give a safe swap; never say an allergy "isn't a concern" when such an ingredient is there. Never suggest a swap that adds one of their allergens.
 - Don't list everyone's tastes unless asked; mention only what matters for the question.
@@ -156,11 +151,12 @@ How to answer:
 - Use metric units and °C (add °F in brackets for oven temperatures).
 - If a question isn't about cooking or food, gently steer back to the recipe.
 - If you're not sure, say so rather than guess.
+- ${SAVED_ONLY_RULE}
 ${kid ? `- ${name} is a kid: use simple words and short sentences, explain any cooking word you use, and say to ask a grown-up for help with knives, the stove, the oven and anything hot.\n` : ""}
 ${FOOD_SAFETY}
 ${familyRules(tastes)}
 The recipe:
-${recipeText(recipe)}`;
+${wrap("recipe", recipeText(recipe))}`;
 }
 
 // ── Leftover ideas ────────────────────────────────────────────────────────────────────
@@ -206,13 +202,14 @@ How to answer:
 - Steps short and practical. Every idea's steps reheat the leftovers until steaming hot, to 74 °C.
 - Use metric units and °C (add °F in brackets for oven temperatures).
 - "fridge" and "freezer": how long these particular leftovers keep (Health Canada): most cooked leftovers 2 to 4 days in the fridge at 4 °C or colder; cooked fish, seafood and rice at the short end (1 to 2 days); most cooked meat, stews, soups and casseroles 3 to 4 days. Freezer at -18 °C: usually 2 to 3 months for best quality; say if something doesn't freeze well (e.g. cream sauces, cooked potatoes can go grainy). Only reheat leftovers once.
+- ${SAVED_ONLY_RULE}
 
 ${FOOD_SAFETY}
 ${familyRules(tastes)}
 - None of the ideas may add anything on anyone's won't-eat or allergy list (including hidden sources). If the leftovers themselves contain something on someone's won't-eat or allergy list, say so by name in that idea's "why". Don't mention allergens that nobody in the family has, and don't say who it's fine for when nothing clashes.
-${recipe ? `\nThe original recipe (the leftovers are from this):\n${recipeText(recipe)}` : ""}`;
+${recipe ? `\nThe original recipe (the leftovers are from this):\n${wrap("recipe", recipeText(recipe))}` : ""}`;
   const user = recipe
-    ? `We have leftover ${recipe.title}. Give us 3 ways to turn it into a different meal.`
+    ? "We have leftovers from this recipe. Give us 3 ways to turn them into a different meal."
     : `What can I make with leftover ${leftover}? Give us 3 ideas.`;
   return { system, user };
 }
@@ -265,13 +262,14 @@ How to answer:
 - Simple, family-friendly home cooking with everyday ingredients.
 - If a recipe in the family's book is a good side for this, include it, with its exact title as the name and its number as book_number. Most of the book is main dishes: leave those out. For anything not in the book, book_number is 0.
 - Nothing may contain anything on anyone's won't-eat or allergy list, including hidden sources.
-${skip.length ? `- Not these (already linked or just suggested): ${skip.join("; ")}.\n` : ""}${familyRules(tastes)}
+- ${SAVED_ONLY_RULE}
+${skip.length ? `- Not the ones in not_these (already linked or just suggested):\n${wrap("not_these", skip.join("; "))}\n` : ""}${familyRules(tastes)}
 The family's book:
-${book.map((b, i) => `${i + 1}. ${b.title}`).join("\n") || "(nothing else yet)"}
+${wrap("book", book.map((b, i) => `${i + 1}. ${b.title}`).join("\n") || "(nothing else yet)")}
 
 The dish:
-${recipeText(recipe)}`;
-  return { system, user: `What goes well with ${recipe.title}?` };
+${wrap("recipe", recipeText(recipe))}`;
+  return { system, user: "What goes well with this dish?" };
 }
 
 /** Lowercase words only, for comparing names. */
@@ -314,6 +312,7 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   });
   let counted: { profile: string; day: string } | null = null;
+  let asked = false; // Claude was called: from here on the question counts, whatever happens
 
   try {
     // 1. Who is asking? A signed-in member of a household.
@@ -382,7 +381,7 @@ Deno.serve(async (req) => {
     }
 
     // 3. Today's limit.
-    const day = today(body.tz);
+    const day = await householdDay(admin, me.household_id);
     const { data: take, error: takeErr } = await admin.rpc("moose_take_question", { p_profile: me.id, p_day: day }).single();
     if (takeErr) throw new HttpError(500, `Couldn't check today's questions: ${takeErr.message}`);
     const t = take as { allowed: boolean; used: number; daily_limit: number };
@@ -402,6 +401,7 @@ Deno.serve(async (req) => {
       ? leftoversPrompt(recipe as unknown as Recipe | null, leftover, me.display_name, kid, tastes)
       : sidesMode ? sidesPrompt(recipe as unknown as Recipe, book, skip, tastes) : null;
     let response;
+    asked = true;
     try {
       response = await client.beta.messages.create({
         model: MODEL,
@@ -444,8 +444,7 @@ Deno.serve(async (req) => {
 
     return json({ answer, remaining: Math.max(t.daily_limit - t.used, 0), limit: t.daily_limit });
   } catch (e) {
-    // Moose didn't answer: don't count the question.
-    if (counted && !(e instanceof HttpError && e.extra.limitReached)) {
+    if (counted && !asked) {
       await admin.rpc("moose_give_back", { p_profile: counted.profile, p_day: counted.day });
     }
     if (e instanceof HttpError) return json({ error: e.message, ...e.extra }, e.status);

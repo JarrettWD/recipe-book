@@ -7,11 +7,14 @@
 //         fun fact for it.
 // The fact is checked with web search on Wikipedia, and only saved when Claude gives a
 // page it actually found in that search; otherwise the recipe gets no fact (never a made-up one).
+// Every question to Claude counts, up to households.origin_daily_limit a day for the household.
 // Saved on the recipe as the caller, so the database's own rules apply.
 
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { countryByCode } from "../../../src/features/passport/countries.ts";
+import { takeDaily } from "../_shared/limits.ts";
+import { SAVED_ONLY_RULE, wrap } from "../_shared/untrusted.ts";
 
 const MODEL = "claude-sonnet-5-5";
 // Britannica blocks the search tool (any search that lists it is refused), so facts come from Wikipedia.
@@ -26,7 +29,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
 class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public extra: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -53,10 +56,11 @@ function fillPrompt(r: Recipe): string {
   return `A family recipe book has a "cooking passport": every recipe shows where the dish is from, with one fun fact for the kids.
 
 The recipe:
-<recipe>
-Title: ${r.title}
+${wrap("recipe", `Title: ${r.title}
 ${r.description ? `Description: ${r.description}\n` : ""}${r.tags?.length ? `Tags: ${r.tags.join(", ")}\n` : ""}Ingredients: ${(r.ingredients ?? []).map((i) => i.item).join(", ")}
-${r.notes ? `Notes: ${r.notes.slice(0, 600)}\n` : ""}</recipe>
+${r.notes ? `Notes: ${r.notes.slice(0, 600)}` : ""}`)}
+
+${SAVED_ONLY_RULE}
 
 1. Where is this dish from? Give the two-letter ISO 3166-1 country code and how to say it in a few words: usually just the country's name ("Morocco"); with the region when it matters for the dish ("Sichuan, China"); or the style for a fusion dish ("Chinese-American", "Tex-Mex"). For family home dishes, pick the closest honest origin: e.g. pancakes a Canadian family makes: "CA", "Canada"; General Tso's chicken: "US", "Chinese-American".
 2. Find one fun fact.
@@ -70,7 +74,10 @@ When you're done, answer with only this JSON (no other text):
 function factPrompt(r: Recipe, place: string): string {
   return `A family recipe book has a "cooking passport": every recipe shows where the dish is from, with one fun fact for the kids.
 
-The recipe "${r.title}" is from ${place}. Find one fun fact about this dish, or about ${place} and its food.
+The recipe named below is from ${place.replace(/[<>\n]/g, " ")}. Find one fun fact about this dish, or about that place and its food.
+${wrap("recipe", `Title: ${r.title}`)}
+
+${SAVED_ONLY_RULE}
 
 ${FACT_RULES}
 
@@ -125,6 +132,13 @@ Deno.serve(async (req) => {
     const anthropicKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!anthropicKey) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
     const client = new Anthropic({ apiKey: anthropicKey });
+
+    // Today's limit, for the whole household.
+    const { data: me } = await db.from("profiles").select("household_id").eq("id", who.user.id).maybeSingle();
+    if (!me) throw new HttpError(403, "Your login isn't part of the family book yet.");
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const t = await takeDaily(admin, me.household_id, "origin");
+    if (!t.allowed) throw new HttpError(429, `That's all ${t.limit} “where is it from” look-ups for today. Try again tomorrow.`, { limitReached: true, limit: t.limit });
 
     // 2. Ask Claude, with web search on Wikipedia.
     const messages: { role: "user" | "assistant"; content: unknown }[] = [
@@ -204,7 +218,7 @@ Deno.serve(async (req) => {
     if (saveErr) throw new HttpError(500, `Couldn't save it: ${saveErr.message}`);
     return json(row);
   } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.message }, e.status);
+    if (e instanceof HttpError) return json({ error: e.message, ...e.extra }, e.status);
     console.error(e);
     return json({ error: `Something went wrong: ${(e as Error).message}` }, 500);
   }

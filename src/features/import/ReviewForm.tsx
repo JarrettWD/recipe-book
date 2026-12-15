@@ -33,6 +33,8 @@ interface Props {
   extraction: Extraction;
   /** From a link: the page it came from */
   sourceUrl?: string;
+  /** From pasted text: what was pasted, and whether the method was kept as written */
+  pasted?: { text: string; family: boolean };
   /** From photos: links to the (shrunk) photos, in order */
   photos?: string[];
   /** From a PDF: a local link to it, the pages the recipe is on, and whether the method was kept as written */
@@ -49,7 +51,7 @@ interface Props {
 
 const toNum = (v: string): number | null => (v.trim() === "" ? null : Math.max(0, Math.round(Number(v))) || null);
 
-export function ReviewForm({ extraction, sourceUrl, photos, pdf, heading, saveLabel = "Save to book", cancelLabel = "Discard", chapters, saving, onSave, onCancel }: Props) {
+export function ReviewForm({ extraction, sourceUrl, pasted, photos, pdf, heading, saveLabel = "Save to book", cancelLabel = "Discard", chapters, saving, onSave, onCancel }: Props) {
   const suggested = chapters.find((c) => c.name === extraction.suggested_chapter);
   const [d, setD] = useState<Draft>({
     title: extraction.title ?? "",
@@ -181,8 +183,23 @@ export function ReviewForm({ extraction, sourceUrl, photos, pdf, heading, saveLa
                 </div>
               )}
             </>
+          ) : pasted ? (
+            <>
+              <p className="max-h-48 overflow-y-auto rounded-lg border border-rule bg-paper p-3 text-sm break-words whitespace-pre-wrap lg:max-h-96">{pasted.text}</p>
+              <p className="mt-2 text-sm text-ink-soft">
+                {pasted.family
+                  ? "Your family's own recipe: the method keeps the original's words, just tidied into steps."
+                  : "The method has been rewritten in our own words. Check the quantities against what you pasted."}
+              </p>
+            </>
           ) : (
             <>
+              {extraction.video && extraction.video.url !== sourceUrl && (
+                <a href={extraction.video.url} target="_blank" rel="noopener noreferrer"
+                  className="tap flex items-center font-semibold text-accent underline underline-offset-4">
+                  ▶ Video by {extraction.video.creator || "YouTube"} ↗
+                </a>
+              )}
               <a href={sourceUrl} target="_blank" rel="noopener noreferrer"
                 className="tap flex items-center break-all font-semibold text-accent underline underline-offset-4">
                 {host} ↗
@@ -191,7 +208,7 @@ export function ReviewForm({ extraction, sourceUrl, photos, pdf, heading, saveLa
                 Open it side by side and check the quantities. The method has been rewritten in our own words.
               </p>
               <p className="mt-2 text-sm text-ink-soft">
-                Read from: {extraction.extraction_method === "json-ld" ? "the page's recipe data" : "the page text"}
+                Read from: {extraction.extraction_method === "json-ld" ? "the page's recipe data" : extraction.video ? "the YouTube video's description" : "the page text"}
               </p>
             </>
           )}
@@ -320,6 +337,11 @@ export function ReviewForm({ extraction, sourceUrl, photos, pdf, heading, saveLa
 
         <section>
           <h3 className="text-2xl font-semibold">Method</h3>
+          {!extraction.steps?.length && (
+            <p className="mt-2 rounded-lg border border-[#C99A00] bg-[#FFF4B8] p-3">
+              No method was written down, only the ingredients. Add the steps here if you know them.
+            </p>
+          )}
           <ol className="mt-3 space-y-3">
             {d.steps.map((s, i) => (
               <li key={i} className={`rounded-lg border p-3 ${flags.step[i]?.text ? "border-[#C99A00]" : "border-rule"}`}>

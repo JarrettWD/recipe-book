@@ -6,7 +6,8 @@ import { sourcePhotoLinks } from "../../lib/recipeScans";
 /**
  * "See the original" on a recipe page, for recipes added from photos or a PDF. Photos open in the
  * zoomable viewer, in order; a PDF opens in the phone's or browser's PDF viewer at the recipe's first
- * page. Everyone in the family can look; nothing shows for other recipes. The icon and text ignore
+ * page. Recipes read from a YouTube video get "Watch the video" instead. Everyone in the family can look;
+ * nothing shows for other recipes. The icon and text ignore
  * pointer events so a tap on a book page lands on the button itself.
  */
 export function OriginalLink({ recipe, className = "" }: { recipe: BookRecipe; className?: string }) {
@@ -18,7 +19,15 @@ export function OriginalLink({ recipe, className = "" }: { recipe: BookRecipe; c
     .sort((a, b) => parseInt(a.page_range ?? "0") - parseInt(b.page_range ?? "0"))
     .map((s) => s.storage_path!);
   const pdf = sources.find((s) => s.kind === "pdf" && s.storage_path);
-  if (!paths.length && !pdf) return null;
+  const video = sources.find((s) => s.kind === "url" && /^https:\/\/([\w-]+\.)?(youtube\.com|youtu\.be)\//i.test(s.url ?? ""));
+  const look = `tap inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-paper px-3 text-base font-semibold tracking-normal text-ink normal-case hover:bg-paper-deep ${className}`;
+  if (!paths.length && !pdf) {
+    return video ? (
+      <a href={video.url!} target="_blank" rel="noopener noreferrer" draggable={false} aria-label={`Watch the video of ${recipe.title} on YouTube`} className={look}>
+        <span className="pointer-events-none"><span aria-hidden>▶</span> Watch the video</span>
+      </a>
+    ) : null;
+  }
   const firstPage = pdf ? parseInt(pdf.page_range ?? "1") || 1 : 1;
   const pages = pdf?.page_range?.includes("-") ? `pp. ${pdf.page_range.replace("-", "–")}` : `p. ${firstPage}`;
 
@@ -47,7 +56,7 @@ export function OriginalLink({ recipe, className = "" }: { recipe: BookRecipe; c
   return (
     <>
       <button type="button" onClick={open} disabled={state === "opening"} aria-label={label}
-        className={`tap inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rule bg-paper px-3 text-base font-semibold tracking-normal text-ink normal-case hover:bg-paper-deep ${className}`}>
+        className={look}>
         <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none size-5" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
           <rect x="4" y="3" width="16" height="18" rx="2" />
           <path d="M8 8h8M8 12h8M8 16h5" />

@@ -29,14 +29,44 @@ type PhotoJob =
   | { kind: "working"; progress: ScanProgress; startedAt: number }
   | { kind: "failed"; message: string; details: string };
 
-/** What the review form is showing: from a link, or from photos. */
-type Origin = { kind: "url"; url: string } | { kind: "photo"; scans: Scan[] };
+/** What the review form is showing: from a link, from pasted text, or from photos. */
+type Origin = { kind: "url"; url: string } | { kind: "text"; text: string; family: boolean } | { kind: "photo"; scans: Scan[] };
+
+/** Why a link or pasted text couldn't be read. `noRecipe`: the page is fine, it just has no recipe text. */
+interface ReadProblem {
+  message: string;
+  noRecipe?: boolean;
+  video?: { url: string; title: string; creator: string } | null;
+  /** Its description was read (no recipe), YouTube wouldn't show it, or the video is gone */
+  videoState?: "read" | "unread" | "gone" | null;
+}
+
+/** Reads a link or pasted text with Claude; gives the recipe, or a friendly reason why not. */
+async function extract(body: { url: string } | { text: string; family: boolean }): Promise<{ data?: Extraction; problem?: ReadProblem }> {
+  const { data, error } = await supabase.functions.invoke<Extraction>("extract-recipe", { body });
+  if (!error) return data ? { data } : { problem: { message: "Nothing came back. Please try again." } };
+  // The function returns { error: "friendly message", ... } with a non-200 status.
+  const ctx = (error as { context?: Response }).context;
+  const b = ctx && typeof ctx.json === "function" ? await ctx.json().catch(() => null) : null;
+  return {
+    problem: {
+      message: b?.error ?? error.message,
+      noRecipe: b?.code === "no_recipe",
+      video: b?.video,
+      videoState: b?.video_state,
+    },
+  };
+}
 
 export function Component() {
   const { profile } = useAuth();
   const navigate = useNavigate();
   const [url, setUrl] = useState("");
-  const [status, setStatus] = useState<"idle" | "reading" | "saving">("idle");
+  const [status, setStatus] = useState<"idle" | "reading" | "reading-text" | "saving">("idle");
+  const [linkProblem, setLinkProblem] = useState<ReadProblem | null>(null);
+  const [pasted, setPasted] = useState("");
+  const [textProblem, setTextProblem] = useState<ReadProblem | null>(null);
+  const pasteBox = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [extraction, setExtraction] = useState<Extraction | null>(null);
   const [origin, setOrigin] = useState<Origin | null>(null);
@@ -154,27 +184,39 @@ export function Component() {
   async function readRecipe(e?: FormEvent, link = url) {
     e?.preventDefault();
     setError(null);
+    setLinkProblem(null);
+    setTextProblem(null);
     setExtraction(null);
     setStatus("reading");
-    const { data, error } = await supabase.functions.invoke<Extraction>("extract-recipe", {
-      body: { url: link.trim() },
-    });
+    const { data, problem } = await extract({ url: link.trim() });
     setStatus("idle");
-    if (error) {
-      // The function returns { error: "friendly message" } with a non-200 status.
-      let message = error.message;
-      const ctx = (error as { context?: Response }).context;
-      if (ctx && typeof ctx.json === "function") {
-        try {
-          message = (await ctx.json()).error ?? message;
-        } catch {
-          /* keep default */
-        }
-      }
-      setError(message);
-      return;
-    }
+    if (problem) setLinkProblem(problem);
     if (data) showReview(data, { kind: "url", url: link.trim() });
+  }
+
+  async function readText(e: FormEvent) {
+    e.preventDefault();
+    const text = pasted.trim();
+    if (!text) return;
+    // Just a link: read the page it goes to.
+    if (/^https?:\/\/\S+$/i.test(text)) {
+      setUrl(text);
+      return readRecipe(undefined, text);
+    }
+    setError(null);
+    setLinkProblem(null);
+    setTextProblem(null);
+    setExtraction(null);
+    setStatus("reading-text");
+    const { data, problem } = await extract({ text, family });
+    setStatus("idle");
+    if (problem) setTextProblem(problem);
+    if (data) showReview(data, { kind: "text", text, family });
+  }
+
+  function goToPaste() {
+    pasteBox.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    pasteBox.current?.focus({ preventScroll: true });
   }
 
   // ── Photos ──
@@ -253,7 +295,8 @@ export function Component() {
       return;
     }
     if (draft.origin_country) void askOrigin(recipe.id, "fact"); // its fun fact, in the background
-    // Keep where it came from: the link, or every photo of the original card (in order).
+    // Keep where it came from: the link (and its video), or every photo of the original card (in order).
+    // Pasted text has no original to link to.
     const rows: Record<string, unknown>[] =
       origin.kind === "url"
         ? [{
@@ -262,7 +305,11 @@ export function Component() {
             url: origin.url,
             raw_extraction: extraction,
             confidence: extraction.extraction_method === "json-ld" ? 0.9 : 0.7,
-          }]
+          },
+          ...(extraction.video && extraction.video.url !== origin.url
+            ? [{ recipe_id: recipe.id, kind: "url", url: extraction.video.url, raw_extraction: null, confidence: 0.7 }]
+            : [])]
+        : origin.kind === "text" ? []
         : origin.scans.map((s, i) => ({
             recipe_id: recipe.id,
             kind: "photo",
@@ -271,7 +318,7 @@ export function Component() {
             raw_extraction: i === 0 ? extraction : null,
             confidence: extraction.uncertain?.length ? 0.6 : 0.85,
           }));
-    const { error: sourceErr } = await supabase.from("recipe_sources").insert(rows);
+    const { error: sourceErr } = rows.length ? await supabase.from("recipe_sources").insert(rows) : { error: null };
     setStatus("idle");
     if (sourceErr) {
       setError(
@@ -284,13 +331,13 @@ export function Component() {
     navigate(`/book/${recipe.id}`);
   }
 
-  const reviewKey = origin?.kind === "url" ? origin.url : origin?.scans[0]?.path;
+  const reviewKey = origin?.kind === "photo" ? origin.scans[0]?.path : origin?.kind === "url" ? origin.url : origin?.text;
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       <h2 className="text-3xl font-semibold">Import a recipe</h2>
       <p className="mt-1 text-ink-soft">
-        From a web link, from photos of a printed recipe, a cookbook page or a family recipe card, or from a PDF of
+        From a web link, from text you paste in, from photos of a printed recipe, a cookbook page or a family recipe card, or from a PDF of
         one recipe or a whole family book. You'll check everything before it goes in the book.
       </p>
       {sharedNote && (
@@ -300,6 +347,7 @@ export function Component() {
       )}
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2 lg:gap-6">
+        <div className="space-y-4 lg:space-y-6">
         {/* From a link */}
         <section aria-labelledby="from-link" className="rounded-xl border border-rule bg-paper-deep/40 p-4">
           <h3 id="from-link" className="text-xl font-semibold">From a web link</h3>
@@ -311,20 +359,58 @@ export function Component() {
               inputMode="url"
               required
               placeholder="https://www.example.com/beef-stew/"
-              className="field flex-1 text-lg"
+              className="field min-h-12 flex-1 text-lg"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
             />
-            <button type="submit" className="btn-primary text-lg" disabled={busy}>
+            <button type="submit" className="btn-primary min-h-12 text-lg" disabled={busy}>
               {status === "reading" ? "Reading recipe…" : "Read recipe"}
             </button>
           </form>
           {status === "reading" && (
             <p className="mt-3 text-ink-soft" role="status">
-              Reading the page and rewriting the method — this usually takes 10–40 seconds.
+              Reading the page and rewriting the method — this usually takes 10–40 seconds. If the recipe is only in a
+              YouTube video, it checks the video's description too.
             </p>
           )}
+          {linkProblem && <Problem problem={linkProblem} onPaste={goToPaste} />}
         </section>
+
+        {/* From pasted text */}
+        <section aria-labelledby="from-text" className="rounded-xl border border-rule bg-paper-deep/40 p-4">
+          <h3 id="from-text" className="text-xl font-semibold">Paste text</h3>
+          <form onSubmit={readText} className="mt-1">
+            <label htmlFor="pasted" className="block text-ink-soft">
+              Copied from anywhere: a video description, an email, a text from Grandma.
+            </label>
+            <textarea
+              id="pasted"
+              ref={pasteBox}
+              rows={6}
+              maxLength={30000}
+              className="field mt-2 min-h-36 text-lg leading-snug"
+              placeholder="Paste the whole recipe here"
+              value={pasted}
+              onChange={(e) => setPasted(e.target.value)}
+            />
+            <div className="mt-3">
+              <FamilyTick checked={family} onChange={setFamily} disabled={busy} />
+            </div>
+            <div className="mt-3 flex gap-2">
+              <button type="submit" className="btn-primary min-h-12 flex-1 text-lg sm:flex-none" disabled={busy || !pasted.trim()}>
+                {status === "reading-text" ? "Reading recipe…" : "Read recipe"}
+              </button>
+              {pasted && (
+                <button type="button" className="btn-ghost min-h-12 text-lg" disabled={busy} onClick={() => { setPasted(""); setTextProblem(null); }}>Clear</button>
+              )}
+            </div>
+          </form>
+          {status === "reading-text" && (
+            <p className="mt-3 text-ink-soft" role="status">Turning it into a recipe — this usually takes 10–40 seconds.</p>
+          )}
+          {textProblem && <Problem problem={textProblem} />}
+        </section>
+        </div>
 
         {/* From photos */}
         <section aria-labelledby="from-photo" className="rounded-xl border border-rule bg-paper-deep/40 p-4">
@@ -408,12 +494,53 @@ export function Component() {
             key={reviewKey}
             extraction={extraction}
             sourceUrl={origin.kind === "url" ? origin.url : undefined}
+            pasted={origin.kind === "text" ? origin : undefined}
             photos={origin.kind === "photo" ? origin.scans.map((s) => s.url) : undefined}
             chapters={chapters}
             saving={status === "saving"}
             onSave={save}
             onCancel={() => setExtraction(null)}
           />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Why nothing was read. A page without recipe text gets a friendly card with what to do next. */
+function Problem({ problem, onPaste }: { problem: ReadProblem; onPaste?: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Braces matter: newer browsers return a promise here, which React would take for a clean-up function.
+  useEffect(() => {
+    box.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [problem]);
+  if (!problem.noRecipe) {
+    return <div ref={box} role="alert" className="mt-3 rounded-lg bg-accent/10 p-3 text-accent">{problem.message}</div>;
+  }
+  const { video } = problem;
+  return (
+    <div ref={box} role="alert" className="mt-4 scroll-my-4 rounded-2xl border-2 border-[#E3B04B] bg-[#FFF8E6] p-4">
+      <p className="text-lg leading-snug font-semibold"><span aria-hidden>🎬 </span>{problem.message}</p>
+      <p className="mt-1 text-ink-soft">
+        {problem.videoState === "unread" && video ? (
+          <>
+            {video.title ? <>The video is “{video.title}”{video.creator && ` by ${video.creator}`}. </> : "There's a video on the page. "}
+            Open it, tap “more” under its title, copy the description, then paste it here.
+          </>
+        ) : (
+          <>
+            {problem.videoState === "read" && video && <>We looked at “{video.title}”{video.creator && ` by ${video.creator}`}, but its description has no recipe either. </>}
+            {problem.videoState === "gone" && "The video is private or has been removed from YouTube. "}
+            If you find the recipe written down somewhere, copy it and paste it in.
+          </>
+        )}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {onPaste && <button type="button" className="btn-primary min-h-12 flex-1 text-lg whitespace-nowrap" onClick={onPaste}>Paste text instead</button>}
+        {video && (
+          <a href={video.url} target="_blank" rel="noopener noreferrer" className="btn-ghost min-h-12 flex-1 text-lg whitespace-nowrap">
+            <span aria-hidden>▶</span> Watch the video
+          </a>
         )}
       </div>
     </div>

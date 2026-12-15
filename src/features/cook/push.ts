@@ -82,6 +82,9 @@ export async function turnOnPush(): Promise<string | null> {
     const sub = await subscription(true);
     if (!sub) return "This phone couldn't set up notifications. The timers still ring while the app is open.";
     await sync(true);
+    // The same step also signs this phone up for slow-cooker reminders (it gets them only if it's on the list).
+    localStorage.removeItem(REMINDER_OFF_KEY);
+    await savePhone(sub);
     return null;
   } catch (e) {
     closePushOffer();
@@ -91,7 +94,40 @@ export async function turnOnPush(): Promise<string | null> {
 
 // ── Slow-cooker reminders (the meal plan) ──────────────────────────────────────────────────────────
 
+/*
+ * One phone, one step: timers and reminders share this phone's notification permission and push address.
+ * Allowing alerts in Cook mode or tapping "Turn on notifications on this phone" on the plan both turn on both.
+ * The reminder job (timer-push/cooker.ts) reads push_devices; timers send the address with each timer.
+ */
 const REMINDER_KEY = "plan-reminder-endpoint";
+/** Set when someone tapped "Turn off" for reminders on this phone: don't sign it up again by itself. */
+const REMINDER_OFF_KEY = "plan-reminder-off";
+
+/** Saves this phone's push address for the person signed in (push_devices). */
+async function savePhone(sub: PushSubscription): Promise<string | null> {
+  const { error } = await supabase.rpc("save_push_device", { sub: sub.toJSON() });
+  if (error) return `Couldn't save this phone: ${error.message}`;
+  localStorage.setItem(REMINDER_KEY, sub.endpoint);
+  return null;
+}
+
+/**
+ * Phones that already allow notifications (e.g. alerts turned on in Cook mode before reminders existed,
+ * or a new push address) are saved for reminders without another tap, unless reminders were turned off here.
+ */
+export async function keepPhoneSaved(): Promise<void> {
+  try {
+    if (computeState() !== "on" || localStorage.getItem(REMINDER_OFF_KEY)) return;
+    const sub = await subscription(false);
+    const { data } = await supabase.auth.getSession();
+    if (!sub || !data.session) return;
+    const savedFor = localStorage.getItem(`${REMINDER_KEY}-user`);
+    if (localStorage.getItem(REMINDER_KEY) === sub.endpoint && savedFor === data.session.user.id) return;
+    if (!(await savePhone(sub))) localStorage.setItem(`${REMINDER_KEY}-user`, data.session.user.id);
+  } catch {
+    /* tried again next time */
+  }
+}
 
 /** Is this phone saved for the signed-in person's slow-cooker reminders? */
 export async function reminderPhoneOn(): Promise<boolean> {
@@ -115,10 +151,12 @@ export async function turnOnReminders(): Promise<string | null> {
     if (answer !== "granted") return answer === "denied" ? "Notifications are blocked. You can allow them in the phone's settings for this app." : "Notifications weren't turned on.";
     const sub = await subscription(true);
     if (!sub) return "This phone couldn't set up notifications here. Open the installed app (or the web address) and try again.";
-    const { error } = await supabase.rpc("save_push_device", { sub: sub.toJSON() });
-    if (error) return `Couldn't save this phone: ${error.message}`;
-    localStorage.setItem(REMINDER_KEY, sub.endpoint);
-    return null;
+    localStorage.removeItem(REMINDER_OFF_KEY);
+    localStorage.setItem(ASKED_KEY, "1"); // Cook mode won't ask again: its alerts are on too
+    refresh();
+    const problem = await savePhone(sub);
+    if (!problem) await sync(true); // any timer already running gets its lock-screen alarm
+    return problem;
   } catch (e) {
     return `Couldn't turn on reminders: ${(e as Error).message}`;
   }
@@ -129,6 +167,7 @@ export async function turnOffReminders(): Promise<string | null> {
   try {
     const sub = await subscription(false);
     localStorage.removeItem(REMINDER_KEY);
+    localStorage.setItem(REMINDER_OFF_KEY, "1");
     if (!sub) return null;
     const { error } = await supabase.from("push_devices").delete().eq("endpoint", sub.endpoint);
     return error ? `Couldn't forget this phone: ${error.message}` : null;
@@ -225,4 +264,5 @@ export function startPushSync() {
     }
   });
   void sync(true);
+  void keepPhoneSaved();
 }

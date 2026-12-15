@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import type { Profile } from "../../lib/types";
-import { reminderPhoneOn, turnOffReminders, turnOnReminders } from "../cook/push";
+import { keepPhoneSaved, reminderPhoneOn, turnOffReminders, turnOnReminders } from "../cook/push";
 import { useLive } from "./api";
 import { addDays, fromIso } from "./week";
 import { Sheet } from "./Sheet";
@@ -33,6 +33,9 @@ const tz = () => {
   }
 };
 const DEFAULTS: PlanSettings = { busy_weekdays: [], busy_on: true, dinner_time: "17:30", time_zone: "UTC", remind_profiles: [] };
+
+/** "America/Edmonton" -> "Edmonton" */
+const placeName = (zone: string) => zone.split("/").pop()!.replace(/_/g, " ");
 
 /** 1 = Monday … 7 = Sunday */
 export const weekdayOf = (day: string) => ((fromIso(day).getDay() + 6) % 7) + 1;
@@ -112,7 +115,8 @@ export function useBusyNights(me: Profile, week: string) {
     const cur = latest.current;
     if (!cur) return "Still loading.";
     const back = cur;
-    const next = { ...cur, ...(typeof patch === "function" ? patch(cur) : patch), time_zone: tz() };
+    // The time zone stays as saved (it's set from the phone that first saves, or with "Use this phone's").
+    const next = { ...cur, ...(typeof patch === "function" ? patch(cur) : patch) };
     latest.current = next;
     setSettings(next);
     const { error } = await queue(() =>
@@ -204,6 +208,15 @@ export function BusySheet({ me, settings, onSave, onClose }: {
               // Saved as soon as it's a whole time (phones pick it in one go; saves queue up in order).
               if (/^\d{2}:\d{2}$/.test(v) && v !== settings.dinner_time) void save({ dinner_time: v });
             }} />
+          <p className="mt-3 text-base">
+            <span className="font-semibold">Time zone:</span> {placeName(settings.time_zone)}{" "}
+            <span className="text-ink-soft">({settings.time_zone}). Reminders go out by this clock.</span>
+          </p>
+          {settings.time_zone !== tz() && (
+            <button type="button" className="btn-ghost mt-2 h-12" onClick={() => void save({ time_zone: tz() })}>
+              Use this phone's time zone ({placeName(tz())})
+            </button>
+          )}
         </section>
 
         <section>
@@ -222,7 +235,7 @@ export function BusySheet({ me, settings, onSave, onClose }: {
                     <span aria-hidden className={`grid size-7 shrink-0 place-items-center rounded-md border-2 text-lg font-bold ${on ? "border-accent bg-accent text-paper" : "border-rule bg-white"}`}>{on ? "✓" : ""}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-lg font-semibold">{p.display_name}{p.id === me.id ? " (you)" : ""}</span>
-                      <span className="block text-sm text-ink-soft">{phones.has(p.id) ? "📱 Phone set up" : "No phone set up yet: they tap “Get reminders on this phone”"}</span>
+                      <span className="block text-sm text-ink-soft">{phones.has(p.id) ? "📱 Phone set up" : "No phone set up yet: they tap “Turn on notifications” on their phone (here, or for Cook mode timers)"}</span>
                     </span>
                   </button>
                 </li>
@@ -238,7 +251,7 @@ export function BusySheet({ me, settings, onSave, onClose }: {
   );
 }
 
-/** "Get reminders on this phone" for the person signed in (a tap, so the phone can ask). */
+/** "Turn on notifications" for the person signed in (a tap, so the phone can ask). Covers Cook mode timers too. */
 export function ReminderPhone({ onChange, hideWhenOn = false, intro }: {
   onChange?: () => void;
   /** On the plan: only while this phone still needs setting up */
@@ -249,7 +262,11 @@ export function ReminderPhone({ onChange, hideWhenOn = false, intro }: {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
-    void reminderPhoneOn().then(setOn);
+    // A phone that already allows notifications (e.g. from Cook mode) is saved without another tap.
+    void keepPhoneSaved().then(reminderPhoneOn).then((v) => {
+      setOn(v);
+      if (v) onChange?.();
+    });
   }, []);
 
   async function flip() {
@@ -270,12 +287,12 @@ export function ReminderPhone({ onChange, hideWhenOn = false, intro }: {
       {intro && !on && <p className="mb-2 text-lg font-semibold">{intro} Turn it on for this phone:</p>}
       {on ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 font-semibold">✓ This phone gets the reminders.</p>
-          <button type="button" className="btn-ghost h-12" disabled={busy} onClick={() => void flip()}>Turn off</button>
+          <p className="min-w-0 flex-1 font-semibold">✓ Notifications are on for this phone: slow-cooker reminders and Cook mode timers.</p>
+          <button type="button" className="btn-ghost h-12" disabled={busy} onClick={() => void flip()}>Stop reminders</button>
         </div>
       ) : (
         <button type="button" className="btn-primary h-12 w-full text-lg sm:w-auto" disabled={busy} onClick={() => void flip()}>
-          🔔 {busy ? "Setting up…" : "Get reminders on this phone"}
+          🔔 {busy ? "Setting up…" : "Turn on notifications on this phone"}
         </button>
       )}
       {msg && <p role="alert" className="mt-2 text-accent">{msg}</p>}

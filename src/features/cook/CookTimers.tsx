@@ -178,7 +178,7 @@ export function PushOffer() {
         <h2 id="push-offer-title" className="mt-2 font-display text-3xl font-semibold">Hear timers when the phone is locked?</h2>
         <p className="mt-3 text-lg text-ink-soft">
           If the screen turns off or you switch apps, Recipes can send a notification when a timer is done, and a 2-minute
-          warning for long ones. Your phone will ask you to allow it.
+          warning for long ones. The same step turns on the morning slow-cooker reminder, if you're on that list. Your phone will ask you to allow it.
         </p>
         <div className="mt-5 flex flex-col gap-3">
           <button

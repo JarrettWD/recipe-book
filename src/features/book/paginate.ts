@@ -16,6 +16,8 @@ export type Block =
   | { kind: "notesEnd" }
   /** Family ratings card. Its height depends only on the family size and page width. */
   | { kind: "ratings" }
+  /** "Goes well with". Same height whatever is linked (see pairings/GoesWellWith). */
+  | { kind: "pairs" }
   | { kind: "cook" }
   | { kind: "running" }
   | { kind: "blank" }
@@ -86,6 +88,7 @@ export function allBlocks(r: BookRecipe): Block[] {
     { kind: "notesHeading", continued: true },
     ...noteItems(r).map((_, i) => ({ kind: "noteLine", i }) as Block),
     { kind: "notesEnd" },
+    { kind: "pairs" },
     { kind: "ratings" },
     { kind: "cook" },
   ];
@@ -98,7 +101,7 @@ export function allBlocks(r: BookRecipe): Block[] {
  *   all fits, the two columns are balanced to end at about the same height.
  * - The method starts on page 2 when the ingredients fit on page 1; otherwise it flows on beneath
  *   the continued ingredients. Family notes follow it (continuing onto the next page when long),
- *   then family ratings and the cook button.
+ *   then "Goes well with", family ratings and the cook button.
  * - With ingColumns = 2 each recipe is laid out both ways and keeps whichever needs fewer
  *   spreads (two columns on a tie), so narrow wide-screens aren't punished by skinny columns.
  * - In "spread" mode every recipe uses an even number of pages (a blank page is added if needed),
@@ -256,6 +259,10 @@ export function paginate(
       add(line(i));
     });
     add(notesEnd);
+
+    const pairs: Block = { kind: "pairs" };
+    if (!fits(pairs)) newPage(running);
+    add(pairs);
 
     // Ratings and the cook button stay together.
     const ratings: Block = { kind: "ratings" };

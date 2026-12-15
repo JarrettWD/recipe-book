@@ -6,6 +6,7 @@ import { useMeasured } from "../measure/store";
 import { frac } from "../measure/units";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 import { ChapterLabel } from "./PageBlocks";
+import { GoesWellWith } from "../pairings/GoesWellWith";
 import { EditLink } from "./EditLink";
 import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
@@ -125,6 +126,10 @@ function Recipe({ recipe, pageNumber, showCookButton, wideIngredients }: Props) 
           </ul>
         )}
       </section>
+
+      <div className="mt-6 empty:hidden">
+        <GoesWellWith recipe={recipe} />
+      </div>
 
       <div className="mt-6 empty:hidden">
         <FamilyRatings recipeId={recipe.id} recipe={recipe} />

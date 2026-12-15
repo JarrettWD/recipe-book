@@ -16,6 +16,7 @@ import { QUICK_MAX_MINUTES } from "../../lib/weeknight";
  * - Owner/Editor: Add to book (the link importer), Add to this week (a typed dish on a day), Not for us, Open.
  * - Kid: Not for us and Open recipe (and they can search, within the household's daily limit).
  * - Viewer: not here.
+ * From a recipe's "Suggest sides", ?dish=Garlic+Green+Beans looks for recipes for that dish.
  * From the passport's "Where should we go next?", ?country=PE looks for dishes from that country.
  */
 
@@ -41,6 +42,7 @@ function Ideas({ me }: { me: Profile }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const place = countryByCode(params.get("country"));
+  const dish = (params.get("dish") ?? "").trim().slice(0, 80);
   const [sets, setSets] = useState<IdeaSet[] | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [left, setLeft] = useState<{ used: number; limit: number } | null>(null);
@@ -85,7 +87,7 @@ function Ideas({ me }: { me: Profile }) {
     setError(null);
     setSeconds(0);
     setSearching(Date.now());
-    const { data, error } = await supabase.functions.invoke<{ set: IdeaSet; used: number; limit: number }>("recipe-ideas", { body: { tz: tz(), country: place?.code, quick } });
+    const { data, error } = await supabase.functions.invoke<{ set: IdeaSet; used: number; limit: number }>("recipe-ideas", { body: { tz: tz(), country: place?.code, quick, dish: dish || undefined } });
     setSearching(null);
     if (error) {
       let message = error.message;
@@ -178,6 +180,14 @@ function Ideas({ me }: { me: Profile }) {
         Three new recipes from well-known recipe sites, picked for what your family loves. Nothing from the book or the Dungeon, and nothing anyone won't eat.
       </p>
 
+      {dish && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-[#7A5A3A]/40 bg-[#FFF3C4] p-3">
+          <p className="min-w-0 flex-1 text-lg">🔎 Looking for recipes for <strong>{dish}</strong>. Tap the button to search.</p>
+          <button type="button" onClick={() => setParams({}, { replace: true })} className="tap h-12 rounded-full border-2 border-ink/15 bg-white px-4 font-semibold hover:bg-paper-deep">
+            Any dish
+          </button>
+        </div>
+      )}
       {place && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-[#FFD23F] bg-[#FFF8DC] p-3">
           <p className="min-w-0 flex-1 text-lg">
@@ -196,7 +206,7 @@ function Ideas({ me }: { me: Profile }) {
           <span aria-hidden>{quick ? "✓" : "⚡"}</span> Quick weeknight <span className="font-normal">({QUICK_MAX_MINUTES} min or less)</span>
         </button>
         <button type="button" className="btn-primary h-14 w-full px-6 text-lg sm:w-auto" disabled={searching !== null || remaining === 0} onClick={() => void search()}>
-          {searching !== null ? "Searching…" : `✨ Find 3 ${quick ? "quick " : latest && !place ? "more " : "new "}recipes${place ? ` from ${place.name}` : ""}`}
+          {searching !== null ? "Searching…" : `✨ Find 3 ${quick ? "quick " : latest && !place && !dish ? "more " : dish ? "" : "new "}recipes${place ? ` from ${place.name}` : ""}`}
         </button>
         {left && (
           <p className="text-ink-soft" aria-live="polite">

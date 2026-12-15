@@ -6,6 +6,9 @@
  * POST { mode: "leftovers", recipeId? | leftover?: "half a roast chicken and rice", tz? }
  *   -> { leftovers: { fridge, freezer, tip, ideas: [{ name, why, need[], steps[] }] }, remaining, limit }
  *   3 ways to turn leftovers into a different meal, with how long they keep. Counts as one question.
+ * POST { mode: "sides", recipeId, not?: ["Garlic Bread"], tz? }   (Owner and Editor)
+ *   -> { sides: [{ name, why, recipe_id }], remaining, limit }
+ *   3 sides that suit the dish and the family; recipe_id when it's a recipe already in the book. One question.
  *   -> 429 { error, limitReached: true, limit } when today's questions are used up.
  *
  * Only signed-in members of the recipe's household. The recipe and its family notes are read here (with the
@@ -14,6 +17,8 @@
  */
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
+// The app's own taste matcher (hidden allergens too), so a suggestion is checked the same way as a recipe.
+import { someoneWontEat, type TasteProfile } from "../../../src/features/tastes/match.ts";
 
 // Same model as the recipe reader (extract-recipe).
 const MODEL = "claude-sonnet-5-5";
@@ -224,6 +229,83 @@ function checkLeftovers(x: unknown): Leftovers {
   return { fridge: str(o?.fridge, 160), freezer: str(o?.freezer, 160), tip: str(o?.tip, 240), ideas };
 }
 
+// ── Side dishes ("Suggest sides") ─────────────────────────────────────────────────────
+
+const SIDES_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sides"],
+  properties: {
+    sides: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["name", "why", "main_ingredients", "book_number"],
+        properties: {
+          name: { type: "string", description: "The side dish, short and plain, e.g. \"Garlic Green Beans\"" },
+          why: { type: "string", description: "One friendly line on why it suits this dish (max 20 words). Don't say who it's safe or fine for." },
+          main_ingredients: { type: "array", items: { type: "string" }, description: "Every ingredient it normally has, including sauces and toppings" },
+          book_number: { type: "integer", description: "Its number in the family's book list if it's that same dish, otherwise 0" },
+        },
+      },
+    },
+  },
+} as const;
+
+type BookItem = { id: string; title: string; ingredients: { item: string }[] | null };
+type Side = { name: string; why: string; recipe_id: string | null };
+
+function sidesPrompt(recipe: Recipe, book: BookItem[], skip: string[], tastes: Taste[]): { system: string; user: string } {
+  const system = `You are Moose, the friendly cooking helper in the Deschamps family's recipe book app (a cheerful moose in an apron). You suggest what to serve with a dish.
+
+How to answer:
+- Exactly 6 side ideas, best first. The app shows the first 3 that pass its allergy check.
+- Only sides, salads, breads or a dessert (never another main dish, from the book or not), that really suit the dish: balance it (something fresh or crunchy with something rich), and don't repeat what's already in it. Make the first 3 clearly different kinds. If the dish is itself a side, bread or dessert, suggest what it goes with (then a main is fine).
+- Simple, family-friendly home cooking with everyday ingredients.
+- If a recipe in the family's book is a good side for this, include it, with its exact title as the name and its number as book_number. Most of the book is main dishes: leave those out. For anything not in the book, book_number is 0.
+- Nothing may contain anything on anyone's won't-eat or allergy list, including hidden sources.
+${skip.length ? `- Not these (already linked or just suggested): ${skip.join("; ")}.\n` : ""}${familyRules(tastes)}
+The family's book:
+${book.map((b, i) => `${i + 1}. ${b.title}`).join("\n") || "(nothing else yet)"}
+
+The dish:
+${recipeText(recipe)}`;
+  return { system, user: `What goes well with ${recipe.title}?` };
+}
+
+/** Lowercase words only, for comparing names. */
+const wordsOf = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, "").split(/\s+/).filter(Boolean);
+
+/** The book recipe a suggestion means: the same title, or the number given if the names agree. */
+function bookMatch(name: string, n: unknown, book: BookItem[]): BookItem | undefined {
+  const words = wordsOf(name);
+  const same = book.find((b) => wordsOf(b.title).join(" ") === words.join(" "));
+  if (same) return same;
+  const numbered = typeof n === "number" ? book[n - 1] : undefined;
+  return numbered && wordsOf(numbered.title).some((w) => w.length > 3 && words.includes(w)) ? numbered : undefined;
+}
+
+/** The first 3 that nobody is allergic to or refuses (checked again here, with the real recipe for book dishes). */
+function checkSides(x: unknown, book: BookItem[], skip: string[], tastes: Taste[]): Side[] {
+  const raw = (x as { sides?: unknown } | null)?.sides;
+  const seen = new Set(skip.map((s) => s.toLowerCase()));
+  const out: Side[] = [];
+  for (const s of (Array.isArray(raw) ? raw : []) as { name?: unknown; why?: unknown; main_ingredients?: unknown; book_number?: unknown }[]) {
+    const said = typeof s?.name === "string" ? s.name.trim() : "";
+    const ours = bookMatch(said, s?.book_number, book);
+    const name = (ours?.title ?? said).slice(0, 80);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    const parts = ours ? (ours.ingredients ?? []).map((i) => i.item ?? "") : Array.isArray(s.main_ingredients) ? s.main_ingredients.filter((i): i is string => typeof i === "string") : [];
+    if (someoneWontEat([name, ...parts].join("\n"), tastes as unknown as TasteProfile[])) continue;
+    out.push({ name, why: typeof s.why === "string" ? s.why.trim().slice(0, 240) : "", recipe_id: ours?.id ?? null });
+    if (out.length === 3) break;
+  }
+  if (!out.length) throw new HttpError(502, "Moose couldn't find a side that suits everyone. Try again.");
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
@@ -245,20 +327,40 @@ Deno.serve(async (req) => {
     // 2. Which recipe? Must be in their household. (Leftover ideas can be about typed-in leftovers instead.)
     const body = await req.json().catch(() => ({}));
     const leftoversMode = body.mode === "leftovers";
+    const sidesMode = body.mode === "sides";
+    if (sidesMode && !["owner", "editor"].includes(me.role)) throw new HttpError(403, "Only the family's cooks can ask for side ideas.");
     const leftover = leftoversMode && typeof body.leftover === "string" ? body.leftover.trim() : "";
     if (typeof body.recipeId !== "string" && !(leftoversMode && leftover)) {
       throw new HttpError(400, leftoversMode ? "What's left over? Type it in first." : "Which recipe?");
     }
     if (leftover.length > MAX_LEFTOVER) throw new HttpError(400, `Keep it under ${MAX_LEFTOVER} letters, e.g. "half a roast chicken and rice".`);
-    const messages = leftoversMode ? [] : checkMessages(body.messages);
+    const messages = leftoversMode || sidesMode ? [] : checkMessages(body.messages);
     const { data: recipe } = typeof body.recipeId !== "string" ? { data: null } : await admin
       .from("recipes")
-      .select("title, description, servings, prep_min, cook_min, total_min, ingredients, steps, notes, tags, family_notes(body, created_at)")
+      .select("id, title, description, servings, prep_min, cook_min, total_min, ingredients, steps, notes, tags, family_notes(body, created_at)")
       .eq("id", body.recipeId)
       .eq("household_id", me.household_id)
       .order("created_at", { referencedTable: "family_notes" })
       .maybeSingle();
     if (!recipe && typeof body.recipeId === "string") throw new HttpError(404, "Moose couldn't find that recipe.");
+
+    // Side ideas: the rest of the book (not the Dungeon), and what's linked already.
+    let book: BookItem[] = [];
+    const skip: string[] = [];
+    if (sidesMode) {
+      const [all, pairs] = await Promise.all([
+        admin.from("recipes").select("id, title, ingredients").eq("household_id", me.household_id).is("dungeon_at", null).is("parent_recipe_id", null).order("title"),
+        admin.from("recipe_pairings").select("recipe_id, paired_recipe_id, label").or(`recipe_id.eq.${recipe!.id},paired_recipe_id.eq.${recipe!.id}`).eq("status", "kept"),
+      ]);
+      const bad = all.error ?? pairs.error;
+      if (bad) throw new HttpError(500, `Couldn't read the book: ${bad.message}`);
+      const rows = (pairs.data ?? []) as { recipe_id: string; paired_recipe_id: string | null; label: string | null }[];
+      const linked = new Set(rows.flatMap((p) => [p.recipe_id, p.paired_recipe_id]));
+      const others = ((all.data ?? []) as BookItem[]).filter((b) => b.id !== recipe!.id);
+      book = others.filter((b) => !linked.has(b.id));
+      skip.push(...others.filter((b) => linked.has(b.id)).map((b) => b.title), ...rows.flatMap((p) => (p.label ? [p.label] : [])));
+      if (Array.isArray(body.not)) skip.push(...body.not.filter((n: unknown): n is string => typeof n === "string").slice(0, 12).map((n: string) => n.slice(0, 80)));
+    }
 
     const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
@@ -294,15 +396,17 @@ Deno.serve(async (req) => {
     // 4. Ask Claude.
     const client = new Anthropic({ apiKey });
     const kid = me.role === "kid";
-    const lp = leftoversMode ? leftoversPrompt(recipe as unknown as Recipe | null, leftover, me.display_name, kid, tastes) : null;
+    const lp = leftoversMode
+      ? leftoversPrompt(recipe as unknown as Recipe | null, leftover, me.display_name, kid, tastes)
+      : sidesMode ? sidesPrompt(recipe as unknown as Recipe, book, skip, tastes) : null;
     let response;
     try {
       response = await client.beta.messages.create({
         model: MODEL,
-        max_tokens: leftoversMode ? 4000 : 2000,
+        max_tokens: lp ? 4000 : 2000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
-        output_config: lp ? { effort: "low", format: { type: "json_schema", schema: LEFTOVERS_SCHEMA } } : { effort: "low" },
+        output_config: lp ? { effort: "low", format: { type: "json_schema", schema: sidesMode ? SIDES_SCHEMA : LEFTOVERS_SCHEMA } } : { effort: "low" },
         system: lp ? lp.system : systemPrompt(recipe as unknown as Recipe, me.display_name, kid, tastes),
         messages: lp
           ? [{ role: "user", content: lp.user }]
@@ -325,13 +429,14 @@ Deno.serve(async (req) => {
       .trim();
     if (!answer) throw new HttpError(502, "Moose lost his words. Try again.");
 
-    if (leftoversMode) {
+    if (lp) {
       let parsed: unknown = null;
       try {
         parsed = JSON.parse(answer);
       } catch {
         throw new HttpError(502, "Moose got his ideas in a muddle. Try again.");
       }
+      if (sidesMode) return json({ sides: checkSides(parsed, book, skip, tastes), remaining: Math.max(t.daily_limit - t.used, 0), limit: t.daily_limit });
       return json({ leftovers: checkLeftovers(parsed), remaining: Math.max(t.daily_limit - t.used, 0), limit: t.daily_limit });
     }
 

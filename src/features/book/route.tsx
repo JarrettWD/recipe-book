@@ -10,6 +10,7 @@ import { PhonePager, type PagerHandle } from "./PhonePager";
 import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
 import { FAVOURITES_MIN_AVERAGE, favouritesChapter } from "../../lib/chapters";
 import { photoLinks } from "../../lib/photos";
+import { PairingsProvider, usePairRows } from "../pairings/PairingsProvider";
 import { PhotoChange } from "./RecipePhoto";
 import { AskMooseButton } from "../moose/AskMoose";
 import { LeftoversButton } from "../moose/Leftovers";
@@ -100,6 +101,7 @@ function Book() {
   const twoColumns = useTwoColumnIngredients();
   const short = useShortScreen();
   const [own, setOwn] = useState<BookRecipe[] | null>(null);
+  const pairs = usePairRows();
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [error, setError] = useState<string | null>(null);
   // null until the reader turns a page: until then the page comes from the address (/book/:recipeId).
@@ -222,8 +224,8 @@ function Book() {
   }, [jump]);
 
   if (error) return <p role="alert" className="p-6 text-accent">Couldn't load the book: {error}</p>;
-  // Wait for the family too: the tablet/laptop pages are measured once, ratings card included.
-  if (!recipes || ratingsStatus === "loading") return <p className="p-6 text-ink-soft">Opening the book…</p>;
+  // Wait for the family and the pairings too: the tablet/laptop pages are measured once, with both.
+  if (!own || !recipes || ratingsStatus === "loading" || !pairs.rows) return <p className="p-6 text-ink-soft">Opening the book…</p>;
   if (recipes.length === 0) {
     return (
       <div className="mx-auto max-w-md px-6 py-16 text-center">
@@ -335,5 +337,9 @@ function Book() {
   );
   };
 
-  return <PhotoChange.Provider value={photoChanged}>{view()}</PhotoChange.Provider>;
+  return (
+    <PairingsProvider recipes={own} data={pairs}>
+      <PhotoChange.Provider value={photoChanged}>{view()}</PhotoChange.Provider>
+    </PairingsProvider>
+  );
 }

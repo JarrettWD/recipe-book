@@ -16,6 +16,7 @@ import { aNight, nightName } from "../globe/api";
 import { QuizSheet } from "../globe/Quiz";
 import { hasWeeknight, WeeknightBadges, WeeknightFilter } from "../../components/Weeknight";
 import type { WeeknightTag } from "../../lib/weeknight";
+import { pairsForPlan, sidesFor, type PlanPair } from "../pairings/plan";
 import { BusySheet, niceTime, ReminderPhone, useBusyNights } from "./busy";
 
 /*
@@ -25,6 +26,7 @@ import { BusySheet, niceTime, ReminderPhone, useBusyNights } from "./busy";
  *   serves, reorder or remove them, make the shopping list, and plan or turn down the kids' requests.
  * - Owner: the private calendar link (Google Calendar). Everyone here: Print (a plain Mon–Sun table).
  * - Kid: sees the plan, asks for recipes ("Request this!") and takes their requests back.
+ * - Owner/Editor: "Add sides?" under a planned recipe offers what's linked in its "Goes well with" (one tap).
  * - Country nights (from Spin the globe) show a badge and "Quiz time!" (3 checked questions for the table).
  * - Busy nights (⚽, busy.tsx): the picker puts ⚡ Quick and 🍲 Slow cooker recipes first on those days;
  *   🍲 dishes show when to start them, and the chosen people get a morning reminder.
@@ -80,12 +82,15 @@ function Planner({ me }: { me: Profile }) {
   const [leftovers, setLeftovers] = useState<{ of: LeftoverOf } | null>(null);
   const [busySheet, setBusySheet] = useState(false);
   const busy = useBusyNights(me, week);
+  /** "Goes well with" links, for the "Add sides?" chips */
+  const [pairs, setPairs] = useState<PlanPair[]>([]);
+  const [addingSide, setAddingSide] = useState<string | null>(null);
 
   // Saves still on their way: a reload meanwhile would show an older number, so it waits for them.
   const pending = useRef(0);
   const load = useCallback(async () => {
     if (pending.current > 0) return;
-    const [p, r] = await Promise.all([
+    const [p, r, s] = await Promise.all([
       supabase
         .from("meal_plan")
         .select(`id, day, position, recipe_id, title, servings, country, recipes(${RECIPE_COLS})`)
@@ -95,6 +100,7 @@ function Planner({ me }: { me: Profile }) {
         .order("position")
         .order("updated_at"),
       supabase.from("meal_requests").select(`id, recipe_id, country, dish, requested_by, requester_name, recipes(${RECIPE_COLS})`).order("created_at"),
+      editor ? pairsForPlan(RECIPE_COLS) : null,
     ]);
     if (p.error || r.error) return setError((p.error ?? r.error)!.message);
     if (pending.current > 0) return;
@@ -103,7 +109,8 @@ function Planner({ me }: { me: Profile }) {
     for (const row of (p.data ?? []) as unknown as PlanRow[]) (byDay[row.day] ??= []).push(row);
     setPlan(byDay);
     setRequests((r.data ?? []) as unknown as RequestRow[]);
-  }, [week]);
+    if (s) setPairs(s);
+  }, [week, editor]);
   useLive(["meal_plan", "meal_requests"], `plan-${week}`, load);
 
   const say = (msg: string) => {
@@ -129,6 +136,12 @@ function Planner({ me }: { me: Profile }) {
     await saving(async () => {
       check(replace ? await changeDish(replace.id, dish) : await planMeal(me, day, dish), "plan that");
     });
+  }
+  async function addSide(day: string, key: string, dish: Dish) {
+    if (addingSide) return;
+    setAddingSide(key);
+    await put(day, dish);
+    setAddingSide(null);
   }
   async function setServings(row: PlanRow, n: number) {
     setPlan((p) => (p ? { ...p, [row.day]: p[row.day].map((x) => (x.id === row.id ? { ...x, servings: n } : x)) } : p));
@@ -338,6 +351,9 @@ function Planner({ me }: { me: Profile }) {
                     <ol className="mt-1 divide-y divide-rule/70">
                       {dishes.map((row, k) => (
                         <DishCard key={row.id} row={row} editor={editor} first={k === 0} last={k === dishes.length - 1} dinner={busy.settings?.dinner_time}
+                          sides={editor ? sidesFor(row, k, dishes, pairs) : []}
+                          addingSide={addingSide}
+                          onSide={(key, dish) => void addSide(day, key, dish)}
                           onServings={(n) => void setServings(row, n)}
                           onChange={() => setPicking({ day, replace: row })}
                           onRemove={() => void removeDish(row)}
@@ -519,8 +535,12 @@ function Card({ title, className = "", children }: { title: string; className?: 
   );
 }
 
-function DishCard({ row, editor, first, last, onServings, onChange, onRemove, onMove, onLeftovers, onQuiz, dinner }: {
+function DishCard({ row, editor, first, last, onServings, onChange, onRemove, onMove, onLeftovers, onQuiz, dinner, sides, addingSide, onSide }: {
   row: PlanRow;
+  /** "Add sides?": what's linked to this recipe and not on this day yet */
+  sides: { key: string; title: string; dish: Dish }[];
+  addingSide: string | null;
+  onSide: (key: string, dish: Dish) => void;
   onQuiz: () => void;
   editor: boolean;
   first: boolean;
@@ -591,6 +611,19 @@ function DishCard({ row, editor, first, last, onServings, onChange, onRemove, on
       {r && (
         <div className="mt-2">
           <WhoLikes recipe={r} compact />
+        </div>
+      )}
+      {sides.length > 0 && (
+        <div className="mt-2 rounded-xl bg-[#E3F2E7]/70 p-2" role="group" aria-label={`Add sides to ${row.title}?`}>
+          <p className="px-1 font-semibold">Add sides?</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {sides.map((s) => (
+              <button key={s.key} type="button" disabled={addingSide !== null} onClick={() => onSide(s.key, s.dish)} aria-label={`Add ${s.title} to this day`}
+                className="tap inline-flex min-h-12 items-center gap-1.5 rounded-3xl border-2 border-[#2F7D4F]/50 bg-white px-4 py-2 text-left text-base leading-tight font-semibold hover:bg-[#D8F3DC] disabled:opacity-60">
+                <span aria-hidden>＋</span> {s.title}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <button type="button" onClick={onLeftovers} aria-label={`Leftover ideas for ${row.title}`}

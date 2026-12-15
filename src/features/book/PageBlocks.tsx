@@ -6,6 +6,7 @@ import { useMeasured } from "../measure/store";
 import { frac } from "../measure/units";
 import { noteItems, type Block } from "./paginate";
 import { FamilyRatings } from "../ratings/FamilyRatings";
+import { GoesWellWith } from "../pairings/GoesWellWith";
 import { EditLink } from "./EditLink";
 import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
@@ -83,6 +84,12 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
       return (
         <div className="pt-5 empty:hidden">
           <FamilyRatings recipeId={recipe.id} recipe={recipe} />
+        </div>
+      );
+    case "pairs":
+      return (
+        <div className="pt-3 empty:hidden">
+          <GoesWellWith recipe={recipe} />
         </div>
       );
     case "cook":

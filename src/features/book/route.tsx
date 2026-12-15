@@ -95,7 +95,7 @@ function byCuisine(own: BookRecipe[], favourites: BookRecipe[], fav: Chapter | u
 
 function Book() {
   const { recipeId } = useParams();
-  const { status: ratingsStatus, members, ratingsFor } = useRatings();
+  const { status: ratingsStatus, members, ratingsFor, tastesStatus } = useRatings();
   const navigate = useNavigate();
   const layout = useLayout();
   const twoColumns = useTwoColumnIngredients();
@@ -321,7 +321,9 @@ function Book() {
       {layout === "tablet" && <ChapterChips {...tabProps} lead={toggle} />}
       <div className="flex min-h-0 flex-1">
         <PaginatedBook
-          key={arrangement}
+          // The pages are measured once, warnings included: if the family or its allergies only load
+          // on a later try, the book is laid out again (at the same recipe).
+          key={`${arrangement}-${ratingsStatus}-${tastesStatus}`}
           ref={bookRef}
           recipes={recipes}
           mode={layout === "wide" ? "spread" : "single"}

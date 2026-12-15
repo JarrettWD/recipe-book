@@ -5,7 +5,7 @@ import { canEdit, isOwner, useAuth } from "../../lib/auth";
 import { copyText } from "../../lib/copyText";
 import type { Profile } from "../../lib/types";
 import { RatingsProvider } from "../ratings/RatingsProvider";
-import { AllergyWarning, useVerdicts, WhoLikes } from "../tastes/TasteBits";
+import { AllergyGaps, AllergyWarning, useVerdicts, WhoLikes } from "../tastes/TasteBits";
 import { buildList } from "./shopping";
 import { changeDish, planMeal, useLive, type Dish, type PlanRecipe } from "./api";
 import { addDays, dayLabel, fromIso, iso, weekDays, weekFrom, weekLabel, weekName, weekSub } from "./week";
@@ -736,6 +736,7 @@ function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onSpin, onC
             )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            <AllergyGaps className="mb-3" />
             {error && <p role="alert" className="rounded-lg bg-accent/10 p-3 text-accent">Couldn't load the recipes: {error}</p>}
             {!recipes && !error && <p className="text-ink-soft" role="status">Loading…</p>}
             {recipes && shown.length === 0 && <p className="text-ink-soft">{q ? `No recipes match “${q}”.` : "No recipes match."}</p>}

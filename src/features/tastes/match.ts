@@ -1,10 +1,15 @@
 import type { FamilyMember, Ingredient } from "../../lib/types";
+import { ALLERGENS, COMBINED, type Rule } from "./allergens.ts";
 
 /*
  * Matching taste profiles against a recipe. Each profile item ("Mushrooms", "Dairy", or anything typed)
  * becomes a list of words to look for in the recipe's title and ingredient names, with exceptions
  * ("Olives" ignores olive oil, "Dairy" ignores coconut milk and peanut butter). It is a helpful
  * heads-up, not a guarantee: packaged ingredients can hide things, so allergies still mean checking labels.
+ *
+ * Allergies are stricter: whatever was typed ("Tree nuts", "Prawns", "milk & eggs") is matched to the
+ * allergen groups in allergens.ts. Anything those don't cover is still searched for word by word, AND
+ * reported by `cantCheck`, so the screen can say "We can't auto-check [X]" instead of staying quiet.
  */
 
 export interface TasteProfile {
@@ -28,14 +33,6 @@ export const COMMON_ITEMS = [
   "Nuts", "Peanuts", "Gluten", "Sesame", "Soy", "Pork", "Beef", "Chicken", "Tomatoes", "Peppers",
   "Olives", "Cilantro", "Beans", "Coconut", "Avocado", "Pickles", "Raisins", "Chocolate", "Pasta", "Rice",
 ] as const;
-
-interface Rule {
-  terms: string[];
-  /** Phrases that contain a term but aren't it (e.g. "olive oil" for Olives) */
-  not?: string[];
-  /** Terms that only count for allergies (hidden ingredients, e.g. anchovy in Worcestershire) */
-  allergyOnly?: string[];
-}
 
 const FISH = ["fish", "salmon", "tuna", "cod", "haddock", "halibut", "tilapia", "trout", "sardine", "anchovy", "anchovies", "mackerel", "pollock", "sole", "snapper", "bass", "fish sauce"];
 const SHELLFISH = ["shrimp", "prawn", "crab", "lobster", "scallop", "clam", "mussel", "oyster", "squid", "calamari", "octopus", "crawfish", "crayfish"];
@@ -105,29 +102,147 @@ const L = "a-z\\u00C0-\\u024F";
 const START = `(?<![${L}])`;
 const END = `(?![${L}])`;
 
-/** A whole-word, plural-friendly pattern: "tomato" finds tomato, tomatoes; "berry" finds berries. */
+/** A whole-word, plural-friendly pattern: "tomato" finds tomato, tomatoes; "berry" finds berries.
+ *  A space also matches a hyphen ("sun dried", "sun-dried"). */
 function wordPattern(term: string): string {
   const t = singular(term);
-  if (t.endsWith("y")) return `${START}${esc(t.slice(0, -1))}(?:y|ies)${END}`;
-  return `${START}${esc(t)}(?:e?s)?${END}`;
+  const body = (x: string) => esc(x).replace(/[\s-]+/g, "[\\s-]+");
+  if (t.endsWith("y")) return `${START}${body(t.slice(0, -1))}(?:y|ies)${END}`;
+  return `${START}${body(t)}(?:e?s)?${END}`;
+}
+
+/** "gluten-free flour": up to 3 words after "-free" go too, but not past an "or" ("gluten-free or plain flour"). */
+const freePattern = (word: string) =>
+  `${START}${word === "vegan" ? "vegan" : `${esc(word)}[\\s-]+free`}(?:[\\s-]+(?!(?:or|and|plus|with)${END})[${L}'’]+){0,3}`;
+
+type Patterns = { not: RegExp | null; terms: RegExp; all: RegExp };
+const patterns = new WeakMap<Rule, Patterns>();
+/** Each rule's word lists as ready-made patterns (made once: some lists are long). */
+function patternsFor(rule: Rule): Patterns {
+  let p = patterns.get(rule);
+  if (!p) {
+    const anyOf = (xs: string[], flags: string) => new RegExp(xs.join("|"), flags);
+    // Longest first, so "rice paper wrapper" is taken out whole.
+    const nots = [...(rule.free ?? []).map(freePattern), ...[...(rule.not ?? [])].sort((a, b) => b.length - a.length).map(wordPattern)];
+    p = {
+      not: nots.length ? anyOf(nots, "gi") : null,
+      terms: anyOf(rule.terms.map(wordPattern), "i"),
+      all: anyOf([...rule.terms, ...(rule.allergyOnly ?? [])].map(wordPattern), "i"),
+    };
+    patterns.set(rule, p);
+  }
+  return p;
 }
 
 /** The first line of the text (title or an ingredient) where the item turns up, ignoring the exceptions. */
 function foundIn(text: string, rule: Rule, allergy: boolean): string | null {
-  const terms = allergy ? [...rule.terms, ...(rule.allergyOnly ?? [])] : rule.terms;
+  const p = patternsFor(rule);
   for (const line of text.split("\n")) {
-    let t = line;
-    for (const n of rule.not ?? []) t = t.replace(new RegExp(wordPattern(n), "gi"), " ");
-    if (terms.some((term) => new RegExp(wordPattern(term), "i").test(t))) return line.trim();
+    const t = p.not ? line.replace(p.not, " ; ") : line;
+    if ((allergy ? p.all : p.terms).test(t)) return line.trim();
   }
   return null;
 }
-const found = (text: string, rule: Rule, allergy: boolean) => foundIn(text, rule, allergy) != null;
+const found = (text: string, rule: Rule) => foundIn(text, rule, false) != null;
 
+const literals = new Map<string, Rule>();
+/** Just the word itself, for anything without a list. */
+function literalRule(key: string): Rule {
+  let r = literals.get(key);
+  if (!r) literals.set(key, (r = { terms: [key] }));
+  return r;
+}
+const chipRule = (key: string): Rule | undefined => RULES[key] ?? RULES[singular(key) + "s"] ?? RULES[singular(key)];
+
+/** For loves, doesn't like and won't eat. (Allergies: allergyFor.) */
 function ruleFor(item: string): Rule {
   const key = item.trim().toLowerCase();
-  return RULES[key] ?? RULES[singular(key) + "s"] ?? RULES[singular(key)] ?? { terms: [key] };
+  return chipRule(key) ?? literalRule(key);
 }
+
+// Allergies -------------------------------------------------------------------
+
+interface Allergy {
+  rules: Rule[];
+  /** The group it was matched to, when it's one food in a group ("almonds" -> "tree nuts") */
+  group: string | null;
+  /** The parts we have no list for: only searched for word by word */
+  unknown: string[];
+}
+
+/** Chips that the allergen groups cover better. The rest (Onions, Garlic, Tomatoes...) use their own list. */
+const COVERED = new Set(["seafood", "fish", "shellfish", "cheese", "dairy", "eggs", "nuts", "peanuts", "gluten", "sesame", "soy", "pasta"]);
+const OTHER_CHIPS = Object.entries(RULES).filter(([k]) => !COVERED.has(k)).map(([, r]) => r);
+const POINTERS = ALLERGENS.map((a) => ({ a, rule: { terms: a.pointers ?? a.terms, not: a.not } as Rule }));
+
+/** Words around the allergy itself: "Nut allergy (severe)" is about "nut". */
+const FILLER =
+  /(?<![a-z])(?:allerg(?:y|ies|ic)(?:\s+to)?|intoleran(?:ce|t)(?:\s+to)?|sensitiv(?:e|ity)(?:\s+to)?|anaphyla(?:xis|ctic)|epi-?pen|severe(?:ly)?|serious|mild(?:ly)?|bad|very|all|any|no|other|products?|foods?)(?![a-z])/g;
+const tidyPart = (s: string) =>
+  s.replace(FILLER, " ").replace(/[^\p{L}\p{N}'\s-]/gu, " ").replace(/\s+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "");
+
+/** One thing ("prawns"), matched to its group(s). Null when we have no list for it. */
+function resolveOne(key: string): { rules: Rule[]; group: string | null } | null {
+  const s = singular(key.replace(/-/g, " "));
+  if (Object.hasOwn(COMBINED, s)) return { rules: COMBINED[s], group: null };
+  const named = ALLERGENS.find((a) => a.names.includes(s));
+  if (named) return { rules: [named], group: null };
+  const chip = chipRule(key);
+  if (chip && OTHER_CHIPS.includes(chip)) return { rules: [chip], group: null };
+  // A food from a group's list, or something made with one ("king prawns", "cashew butter").
+  const groups = POINTERS.filter((p) => found(key, p.rule)).map((p) => p.a);
+  const chips = OTHER_CHIPS.filter((r) => found(key, r));
+  if (!groups.length && !chips.length) return null;
+  return { rules: [...groups, ...chips], group: groups.map((g) => g.label).join(", ") || null };
+}
+
+const allergies = new Map<string, Allergy>();
+/** What to look for, for an allergy as someone typed it: "Tree nuts", "milk & eggs", "Nut allergy (severe)". */
+function allergyFor(item: string): Allergy {
+  const raw = item.trim().toLowerCase().replace(/’/g, "'");
+  const saved = allergies.get(raw);
+  if (saved) return saved;
+  const whole = tidyPart(raw);
+  // "half and half" is one food, so it mustn't be split at the "and".
+  const isOne = ALLERGENS.some((a) => a.terms.includes(whole));
+  const parts = isOne ? [whole] : raw.split(/[,;/&+()\n]|\s(?:and|or|plus)\s/).map(tidyPart).filter(Boolean);
+  const out: Allergy = { rules: [], group: null, unknown: [] };
+  const groups = new Set<string>();
+  for (const part of parts) {
+    const r = resolveOne(part);
+    if (r) {
+      out.rules.push(...r.rules);
+      if (r.group) groups.add(r.group);
+    } else {
+      out.rules.push(literalRule(part));
+      out.unknown.push(part);
+    }
+  }
+  // One thing, or nothing to go on ("???"): report it the way it was typed.
+  if (parts.length < 2 && (out.unknown.length || !parts.length)) out.unknown = [item.trim()];
+  out.group = [...groups].join(", ") || null;
+  allergies.set(raw, out);
+  return out;
+}
+
+/** Where an allergy turns up in the recipe, or null: an ingredient if possible, else the title (the first line). */
+function allergyFoundIn(text: string, item: string): string | null {
+  const { rules } = allergyFor(item);
+  const search = (part: string) => {
+    for (const rule of rules) {
+      const line = foundIn(part, rule, true);
+      if (line) return line;
+    }
+    return null;
+  };
+  const end = text.indexOf("\n");
+  return (end >= 0 ? search(text.slice(end + 1)) : null) ?? search(text);
+}
+
+/** The allergies we have no list for. The recipe is still searched for the word itself, but nobody
+ *  should rely on that, so every recipe says "We can't auto-check [X]". */
+export const cantCheck = (profile: Pick<TasteProfile, "allergies"> | undefined): string[] =>
+  (profile?.allergies ?? []).flatMap((item) => allergyFor(item).unknown);
 
 export interface RecipeForTaste {
   title: string;
@@ -155,12 +270,12 @@ export function verdictFor(member: FamilyMember, profile: TasteProfile | undefin
   const hits: Record<TasteList, string[]> = { loves: [], dislikes: [], wont_eat: [], allergies: [] };
   const allergyIn: Record<string, string> = {};
   for (const item of profile?.allergies ?? []) {
-    const line = foundIn(text, ruleFor(item), true);
+    const line = allergyFoundIn(text, item);
     if (line) allergyIn[item] = line;
   }
   if (profile) {
     for (const list of LISTS) {
-      hits[list] = (profile[list] ?? []).filter((item) => found(text, ruleFor(item), list === "allergies"));
+      hits[list] = (profile[list] ?? []).filter((item) => (list === "allergies" ? Object.hasOwn(allergyIn, item) : found(text, ruleFor(item))));
     }
   }
   const bad = hits.allergies.length + hits.wont_eat.length + hits.dislikes.length > 0;
@@ -181,17 +296,20 @@ export function reasonText(v: Verdict): string {
   return `${v.member.display_name}: nothing they love or avoid`;
 }
 
-/** ": in Worcestershire sauce" when the allergy hides in an ingredient with a different name. */
+/** ": in Worcestershire sauce" when the allergy hides in an ingredient with a different name, with the
+ *  group when that is why ("almonds" -> " (tree nuts): in walnuts"). */
 export function allergyNote(item: string, line: string | undefined): string {
   if (!line) return "";
-  return found(line, ruleFor(item), false) && new RegExp(wordPattern(item), "i").test(line) ? "" : `: in ${line}`;
+  if (new RegExp(wordPattern(item), "i").test(line)) return "";
+  const { group } = allergyFor(item);
+  return `${group ? ` (${group})` : ""}: in ${line}`;
 }
 
 /** Would anyone refuse this (won't eat or allergic)? For the wheel's "skip" option. */
 export function someoneWontEat(text: string, profiles: TasteProfile[]): boolean {
   return profiles.some(
     (p) =>
-      p.wont_eat.some((item) => found(text, ruleFor(item), false)) ||
-      p.allergies.some((item) => found(text, ruleFor(item), true)),
+      p.wont_eat.some((item) => found(text, ruleFor(item))) ||
+      p.allergies.some((item) => allergyFoundIn(text, item) != null),
   );
 }

@@ -11,13 +11,18 @@ interface RatingsState {
   /** "unavailable": the ratings tables aren't there (or couldn't be read); the book works without them. */
   status: "loading" | "ready" | "unavailable";
   members: FamilyMember[];
+  /** The family list for the taste and allergy check (there even when the ratings couldn't be read) */
+  family: FamilyMember[];
   /** Owners/editors rate anyone; a kid only the family-list name linked to their login; viewers nobody.
    *  (The database enforces the same rules.) */
   canRateMember(memberId: string): boolean;
   ratingsFor(recipeId: string): Record<string, Rating>;
   /** Taste profiles by family member id. Empty for viewers (they can't see them) or before the SQL ran. */
   tastes: Record<string, TasteProfile>;
-  /** False for viewers: no "Who'll like this?" or allergy warnings */
+  /** The allergy check. "failed" must always be shown ("Allergy check unavailable"), never hidden;
+   *  it keeps retrying by itself. "hidden": viewers, who can't see taste profiles. */
+  tastesStatus: "hidden" | "loading" | "ready" | "failed";
+  /** Taste profiles are loaded and this person may see them */
   canSeeTastes: boolean;
   /** Kids: the recipes they've asked for ("Request this!"), and asking / taking it back. */
   requested: Set<string>;
@@ -28,10 +33,14 @@ interface RatingsState {
 
 const RatingsContext = createContext<RatingsState | null>(null);
 const NONE: Record<string, Rating> = {};
+/** How long to wait before trying again after a failed load (the last one repeats). */
+const RETRY_MS = [3000, 10000, 30000, 60000];
+const GIVE_UP_MS = 20000;
 
 /**
  * Loads the family and every rating once, then keeps them in memory. Saving updates the screen
- * straight away and puts it back if Supabase refuses.
+ * straight away and puts it back if Supabase refuses. If loading fails (no signal), it quietly tries
+ * again, and straight away when the phone is back online or the app is reopened.
  */
 export function RatingsProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth();
@@ -39,6 +48,7 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [byRecipe, setByRecipe] = useState<RatingsByRecipe>({});
   const [tastes, setTastes] = useState<Record<string, TasteProfile>>({});
+  const [tastesLoad, setTastesLoad] = useState<"loading" | "ready" | "failed">("loading");
   const [requested, setRequested] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -48,29 +58,65 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let live = true;
-    (async () => {
+    let busy = false;
+    let done = false;
+    let tries = 0;
+    let timer: number | undefined;
+    // What's already loaded isn't loaded again (a retry mustn't undo a rating given meanwhile).
+    let haveRatings = false;
+    let haveTastes = false;
+    async function load() {
+      if (busy || done) return;
+      busy = true;
+      window.clearTimeout(timer);
+      const signal = () => AbortSignal.timeout(GIVE_UP_MS);
       const [m, r, t] = await Promise.all([
-        supabase.from("family_members").select("id, display_name, is_kid, sort_order, profile_id").order("sort_order"),
-        supabase.from("ratings").select("recipe_id, member_id, stars, comment"),
-        supabase.from("taste_profiles").select("member_id, loves, dislikes, wont_eat, allergies, note"),
+        supabase.from("family_members").select("id, display_name, is_kid, sort_order, profile_id").order("sort_order").abortSignal(signal()),
+        supabase.from("ratings").select("recipe_id, member_id, stars, comment").abortSignal(signal()),
+        supabase.from("taste_profiles").select("member_id, loves, dislikes, wont_eat, allergies, note").abortSignal(signal()),
       ]);
-      // Taste profiles are extra: the book works without them.
-      if (t.error) console.warn("Taste profiles unavailable:", t.error.message);
-      if (live) setTastes(Object.fromEntries(((t.data ?? []) as TasteProfile[]).map((p) => [p.member_id, p])));
+      busy = false;
       if (!live) return;
-      if (m.error || r.error) {
-        console.warn("Family ratings unavailable:", (m.error ?? r.error)!.message);
-        setStatus("unavailable");
-        return;
+      const people = (m.data ?? []) as FamilyMember[];
+      // A lapsed sign-in gets empty lists, not errors. Every book has a family, so nobody at all means
+      // the answer can't be trusted: "no allergies" must never come from a failed load.
+      const noFamily = m.error?.message ?? (people.length === 0 ? "the family list came back empty" : null);
+      if (!noFamily) setMembers(people);
+
+      const tastesProblem = noFamily ?? t.error?.message;
+      if (!tastesProblem) {
+        haveTastes = true;
+        setTastes(Object.fromEntries(((t.data ?? []) as TasteProfile[]).map((p) => [p.member_id, p])));
+        setTastesLoad("ready");
+      } else if (!haveTastes) {
+        console.warn("Taste profiles unavailable:", tastesProblem);
+        setTastesLoad("failed");
       }
-      const map: RatingsByRecipe = {};
-      for (const row of (r.data ?? []) as Rating[]) (map[row.recipe_id] ??= {})[row.member_id] = row;
-      setMembers((m.data ?? []) as FamilyMember[]);
-      setByRecipe(map);
-      setStatus("ready");
-    })();
+
+      const ratingsProblem = noFamily ?? r.error?.message;
+      if (!ratingsProblem && !haveRatings) {
+        haveRatings = true;
+        const map: RatingsByRecipe = {};
+        for (const row of (r.data ?? []) as Rating[]) (map[row.recipe_id] ??= {})[row.member_id] = row;
+        setByRecipe(map);
+        setStatus("ready");
+      } else if (ratingsProblem && !haveRatings) {
+        console.warn("Family ratings unavailable:", ratingsProblem);
+        setStatus("unavailable");
+      }
+
+      done = haveTastes && haveRatings;
+      if (!done) timer = window.setTimeout(() => void load(), RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
+    }
+    void load();
+    const again = () => document.visibilityState === "visible" && void load();
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
     return () => {
       live = false;
+      window.clearTimeout(timer);
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
     };
   }, []);
 
@@ -156,10 +202,12 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
     [profile, requested, showError],
   );
 
+  const tastesStatus: RatingsState["tastesStatus"] = !profile || profile.role === "viewer" ? "hidden" : tastesLoad;
   const value = useMemo<RatingsState>(
     () => ({
       status,
-      members,
+      members: status === "ready" ? members : [],
+      family: members,
       canRateMember: (memberId) => {
         if (status !== "ready" || !profile) return false;
         if (canEdit(profile)) return true;
@@ -168,13 +216,14 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
       },
       ratingsFor: (id) => byRecipe[id] ?? NONE,
       tastes,
-      canSeeTastes: !!profile && profile.role !== "viewer" && status === "ready",
+      tastesStatus,
+      canSeeTastes: tastesStatus === "ready",
       requested,
       toggleRequest,
       save,
       remove,
     }),
-    [status, members, profile, byRecipe, tastes, requested, toggleRequest, save, remove],
+    [status, members, profile, byRecipe, tastes, tastesStatus, requested, toggleRequest, save, remove],
   );
 
   return (

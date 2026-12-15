@@ -40,6 +40,8 @@ export interface PlannedForList {
 }
 
 export interface ListLine {
+  /** The same for every spelling of the same thing ("onion", "onions") */
+  key: string;
   name: string;
   amount: string | null;
   section: Section;
@@ -185,7 +187,7 @@ export function combine(meals: PlannedForList[]): ListLine[] {
     }
   }
   const lines: ListLine[] = [];
-  for (const e of byName.values()) {
+  for (const [key, e] of byName) {
     const parts: string[] = [];
     for (const [uk, p] of e.units) {
       if (p.total > 0) {
@@ -195,32 +197,20 @@ export function combine(meals: PlannedForList[]): ListLine[] {
       for (const w of p.words) parts.push([w, p.unitShown].filter(Boolean).join(" "));
       if (p.total === 0 && !p.words.length && uk) parts.push(p.unitShown);
     }
-    lines.push({ name: e.name.slice(0, 80), amount: parts.join(" + ").slice(0, 120) || null, section: e.section, for_recipes: [...e.recipes] });
+    lines.push({ key, name: e.name.slice(0, 80), amount: parts.join(" + ").slice(0, 120) || null, section: e.section, for_recipes: [...e.recipes] });
   }
   return lines.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
  * Makes (or remakes) the week's list from the plan. Typed-in items stay as they are; items from the
- * plan are replaced, keeping their tick and "already have" when the same thing is still on the list.
+ * plan keep their tick and "already have" while they're still needed. The database does it all in one
+ * step (rebuild_shopping_list), so a dropped signal can't leave the list empty or half made.
  */
 export async function buildList(week: string, meals: PlannedForList[]): Promise<{ error: string | null; count: number }> {
-  const lines = combine(meals);
-  const old = await supabase.from("shopping_items").select("id, name, checked, have").eq("week_start", week).eq("source", "plan");
-  if (old.error) return { error: old.error.message, count: 0 };
-  const kept = new Map((old.data ?? []).map((o) => [nameKey(o.name), o]));
-  if (old.data?.length) {
-    const del = await supabase.from("shopping_items").delete().in("id", old.data.map((o) => o.id));
-    if (del.error) return { error: del.error.message, count: 0 };
-  }
-  if (lines.length) {
-    const ins = await supabase.from("shopping_items").insert(
-      lines.map((l) => {
-        const k = kept.get(nameKey(l.name));
-        return { ...l, week_start: week, source: "plan", checked: k?.checked ?? false, have: k?.have ?? false };
-      }),
-    );
-    if (ins.error) return { error: ins.error.message, count: 0 };
-  }
-  return { error: null, count: lines.length };
+  const { data, error } = await supabase.rpc("rebuild_shopping_list", { p_week: week, p_items: combine(meals) });
+  if (!error) return { error: null, count: (data as number | null) ?? 0 };
+  // PGRST202: the database doesn't have the function yet.
+  if (error.code === "PGRST202") return { error: "the database needs its update first (20261225000000_review_fixes_1.sql). Your list hasn't changed.", count: 0 };
+  return { error: `${error.message}. Nothing was lost: try again.`, count: 0 };
 }

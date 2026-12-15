@@ -3,6 +3,10 @@ import type { BookRecipe } from "../../lib/types";
 /** A piece of a recipe that is never split across pages. */
 export type Block =
   | { kind: "header" }
+  /** The allergy warning, then the photo: straight after the header, or at the top of the next page when
+   *  they don't fit. Either can be empty (no height). */
+  | { kind: "allergy" }
+  | { kind: "photo" }
   | { kind: "ingHeading"; continued: boolean }
   | { kind: "ing"; i: number }
   /** Ingredients laid out in two columns (wide screens); height is the taller column. */
@@ -77,6 +81,8 @@ export function allBlocks(r: BookRecipe): Block[] {
   if (r.divider) return [{ kind: "divider" }, { kind: "dividerList" }];
   return [
     { kind: "header" },
+    { kind: "allergy" },
+    { kind: "photo" },
     { kind: "running" },
     { kind: "ingHeading", continued: false },
     { kind: "ingHeading", continued: true },
@@ -158,6 +164,11 @@ export function paginate(
 
     // Left side: header + ingredients
     newPage({ kind: "header" });
+    for (const b of [{ kind: "allergy" }, { kind: "photo" }] as Block[]) {
+      if (h(b) === 0) continue;
+      if (!fits(b)) newPage(running);
+      add(b);
+    }
     const ingHeading = (continued: boolean): Block => ({ kind: "ingHeading", continued });
     if (ingColumns === 1) {
       r.ingredients.forEach((_, i) => {
@@ -264,12 +275,15 @@ export function paginate(
     if (!fits(pairs)) newPage(running);
     add(pairs);
 
-    // Ratings and the cook button stay together.
+    // Ratings and the cook button stay together. On a short page (a tablet held sideways) the two are
+    // too tall for one page, so the cook button goes first, under "Goes well with".
     const ratings: Block = { kind: "ratings" };
     const cook: Block = { kind: "cook" };
-    if (!fits(ratings, cook)) newPage(running);
-    add(ratings);
-    add(cook);
+    const together = h(running) + h(ratings) + h(cook) <= available;
+    for (const group of together ? [[ratings, cook]] : [[cook], [ratings]]) {
+      if (!fits(...group)) newPage(running);
+      group.forEach(add);
+    }
     pages.push(cur);
     return pages;
   }

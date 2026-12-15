@@ -1,7 +1,7 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useRatings } from "../ratings/RatingsProvider";
-import { allergyNote, reasonText, tasteText, verdictFor, type RecipeForTaste, type Verdict } from "./match";
+import { allergyNote, cantCheck, reasonText, tasteText, verdictFor, type RecipeForTaste, type Verdict } from "./match";
 
 /*
  * "Who'll like this?" and the allergy warning, from the family's taste profiles.
@@ -18,12 +18,12 @@ const FACE: Record<Verdict["face"], { emoji: string; label: string; ring: string
 };
 
 export function useVerdicts(recipe: RecipeForTaste): Verdict[] {
-  const { members, tastes, canSeeTastes } = useRatings();
+  const { family, tastes, canSeeTastes } = useRatings();
   return useMemo(() => {
     if (!canSeeTastes) return [];
     const text = tasteText(recipe);
-    return members.map((m) => verdictFor(m, tastes[m.id], text));
-  }, [recipe, members, tastes, canSeeTastes]);
+    return family.map((m) => verdictFor(m, tastes[m.id], text));
+  }, [recipe, family, tastes, canSeeTastes]);
 }
 
 /** `compact`: no heading or border, and the reason only appears once a face is tapped (for the meal plan,
@@ -73,8 +73,57 @@ export function WhoLikes({ recipe, compact = false }: { recipe: RecipeForTaste; 
   );
 }
 
-/** Red warning when anyone's allergy turns up in the recipe. Nothing when there's none. */
+/**
+ * What the allergy check could NOT do, so it's never silent: "Allergy check unavailable" when the taste
+ * profiles didn't load, and "We can't auto-check [X]" for an allergy we have no list for. Nothing when
+ * all is well (or for viewers, who can't see taste profiles).
+ */
+export function AllergyGaps({ className = "" }: { className?: string }) {
+  const { family, tastes, tastesStatus } = useRatings();
+  // On a slow connection, say it's still checking rather than showing nothing.
+  const [slow, setSlow] = useState(false);
+  const loading = tastesStatus === "loading";
+  useEffect(() => {
+    if (!loading) return setSlow(false);
+    const t = window.setTimeout(() => setSlow(true), 1500);
+    return () => window.clearTimeout(t);
+  }, [loading]);
+
+  if (tastesStatus === "hidden") return null;
+  const box = `rounded-xl border-2 border-[#B45309] bg-[#FEF3C7] p-3 text-base text-[#6B3206] ${className}`;
+  if (loading) return slow ? <p role="status" className={box}>Checking for allergies…</p> : null;
+  if (tastesStatus === "failed") {
+    return (
+      <div role="alert" className={box}>
+        <p className="text-lg font-bold"><span aria-hidden>⚠</span> Allergy check unavailable</p>
+        <p>Couldn't load the family's allergies. Check the ingredients yourself. (It keeps trying.)</p>
+      </div>
+    );
+  }
+  const gaps = family.flatMap((m) => cantCheck(tastes[m.id]).map((what) => ({ who: m, what })));
+  if (!gaps.length) return null;
+  return (
+    <ul className={`${box} space-y-0.5`}>
+      {gaps.map(({ who, what }) => (
+        <li key={`${who.id}-${what}`} className="break-words">
+          <span aria-hidden>⚠</span> We can't auto-check <strong>{what}</strong> ({who.display_name}'s allergy) — check ingredients yourself.
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Red warning when anyone's allergy turns up in the recipe, plus anything that couldn't be checked. */
 export function AllergyWarning({ recipe, className = "" }: { recipe: RecipeForTaste; className?: string }) {
+  return (
+    <>
+      <AllergyHits recipe={recipe} className={className} />
+      <AllergyGaps className={className || "not-first:mt-3"} />
+    </>
+  );
+}
+
+function AllergyHits({ recipe, className }: { recipe: RecipeForTaste; className: string }) {
   const verdicts = useVerdicts(recipe).filter((v) => v.hits.allergies.length);
   if (verdicts.length === 0) return null;
   return (

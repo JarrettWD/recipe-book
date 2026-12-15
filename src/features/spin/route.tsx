@@ -8,6 +8,7 @@ import { useMediaQuery } from "../../lib/useMediaQuery";
 import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
 import { canEdit, isViewer, useAuth } from "../../lib/auth";
 import { someoneWontEat, tasteText } from "../tastes/match";
+import { AllergyGaps } from "../tastes/TasteBits";
 import { FAVOURITES_MIN_AVERAGE, pickableChapters } from "../../lib/chapters";
 import { minutes } from "../../lib/format";
 import type { Chapter, RecipeRow } from "../../lib/types";
@@ -399,6 +400,8 @@ function Spin() {
               ✨ Try something new
             </Link>
           )}
+
+          <AllergyGaps className="mt-3 w-full max-w-xl" />
 
           {/* What's on the wheel */}
           <p className="mt-1 flex min-h-11 flex-wrap items-center justify-center gap-x-3 text-center text-[#7A4E8C]" aria-live="polite">

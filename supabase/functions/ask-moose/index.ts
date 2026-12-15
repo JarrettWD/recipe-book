@@ -368,11 +368,13 @@ Deno.serve(async (req) => {
     // The family's taste profiles (not for viewers, who can't see them).
     let tastes: Taste[] = [];
     if (me.role !== "viewer") {
-      const { data: rows } = await admin
+      const { data: rows, error: tastesErr } = await admin
         .from("family_members")
         .select("display_name, sort_order, taste_profiles(loves, dislikes, wont_eat, allergies, note)")
         .eq("household_id", me.household_id)
         .order("sort_order");
+      // Never carry on as if nobody had allergies.
+      if (tastesErr) throw new HttpError(503, "Moose couldn't check the family's allergies just now. Try again in a minute.");
       tastes = (rows ?? []).flatMap((r: { display_name: string; taste_profiles: unknown }) => {
         const tp = (Array.isArray(r.taste_profiles) ? r.taste_profiles[0] : r.taste_profiles) as Omit<Taste, "name"> | null;
         return tp ? [{ name: r.display_name, ...tp }] : [];

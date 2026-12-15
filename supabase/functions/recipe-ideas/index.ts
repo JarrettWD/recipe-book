@@ -11,13 +11,15 @@
  * Claude searches the web (web search tool, recipe sites only) and answers with candidates. Each is then
  * checked here: the page must open, it mustn't be in the book, the Dungeon or "Not for us", and its name and
  * main ingredients mustn't mention anyone's won't-eat or allergy items. The page's photo is taken from it.
+ * When the page's full ingredient list couldn't be read (or someone has an allergy the matcher has no list
+ * for), the idea is saved with checked: false and its card warns the family to check it themselves.
  * The first 3 that pass are saved (recipe_ideas) so they're still there next time. One search counts against
  * the household's daily limit (households.ideas_daily_limit), and is given back if it fails.
  */
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 // The app's own taste matcher ("Peppers" = bell peppers, not black pepper; hidden allergens), so both agree.
-import { someoneWontEat, type TasteProfile } from "../../../src/features/tastes/match.ts";
+import { cantCheck, someoneWontEat, type TasteProfile } from "../../../src/features/tastes/match.ts";
 import { countryByCode } from "../../../src/features/passport/countries.ts";
 import { cleanWeeknightTags, QUICK_MAX_MINUTES, WEEKNIGHT_RULE } from "../../../src/lib/weeknight.ts";
 
@@ -77,7 +79,7 @@ const sameUrl = (a: string, b: string) => a.replace(/^https?:\/\/(www\.)?/, "").
 
 type Taste = { name: string; kid: boolean; loves: string[]; dislikes: string[]; wont_eat: string[]; allergies: string[]; note: string | null };
 type Candidate = { title: string; url: string; site?: string; why: string; main_ingredients?: string[]; weeknight_tags?: string[] };
-export type Idea = { title: string; url: string; site: string; why: string; image: string | null; minutes?: number | null; weeknight_tags?: string[] };
+export type Idea = { title: string; url: string; site: string; why: string; image: string | null; minutes?: number | null; weeknight_tags?: string[]; /** The page's whole ingredient list was read and checked against everyone's allergies and won't-eats */ checked?: boolean };
 
 /** "PT1H15M" -> 75 */
 function isoMinutes(v: unknown): number | null {
@@ -102,7 +104,7 @@ function pageRecipe(html: string): { ingredients: string[]; minutes: number | nu
         parts ||= (isoMinutes(o.prepTime) ?? 0) + (isoMinutes(o.cookTime) ?? 0);
       }
       for (const [k, v] of Object.entries(o)) {
-        if (k === "recipeIngredient" && Array.isArray(v)) out.push(...v.filter((i): i is string => typeof i === "string"));
+        if (k === "recipeIngredient" && Array.isArray(v)) out.push(...v.filter((i): i is string => typeof i === "string" && !!i.trim()));
         else walk(v);
       }
     }
@@ -130,7 +132,7 @@ async function readPage(url: string): Promise<{ ok: boolean; image: string | nul
       },
     });
     if (res.status === 404 || res.status === 410) return { ok: false, image: null, ingredients: [], minutes: null };
-    if (!res.ok) return { ok: true, image: null, ingredients: [], minutes: null }; // some sites block robots; the link may still be fine
+    if (!res.ok) return { ok: true, image: null, ingredients: [], minutes: null }; // some sites block robots; the link may still be fine (no ingredients, so it's marked unchecked)
     const html = (await res.text()).slice(0, 1_500_000);
     const meta = (prop: string) =>
       html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`, "i"))?.[1] ??
@@ -147,7 +149,7 @@ async function readPage(url: string): Promise<{ ok: boolean; image: string | nul
     }
     return { ok: true, image, ...pageRecipe(html) };
   } catch {
-    return { ok: true, image: null, ingredients: [], minutes: null }; // slow site: keep it, without a photo
+    return { ok: true, image: null, ingredients: [], minutes: null }; // slow site: keep it, without a photo, marked unchecked
   }
 }
 
@@ -381,15 +383,19 @@ Deno.serve(async (req) => {
       passed.push({ ...c, url });
     }
     const pages = await Promise.all(passed.map((c) => readPage(c.url)));
+    // An allergy we have no list for can't be ruled out by reading the page.
+    const gaps = profiles.some((p) => cantCheck(p).length > 0);
     const ideas: Idea[] = passed
-      .map((c, i) => ({ c, page: pages[i] }))
+      .map((c, i) => ({ c, page: pages[i], checked: pages[i].ingredients.length > 0 && !gaps }))
       .filter((x) => x.page.ok)
       // Quick weeknight: the page's own total time must agree (when it gives one).
       .filter(({ page }) => !quick || page.minutes === null || page.minutes <= QUICK_MAX_MINUTES)
       // Nobody's won't-eat or allergy items: in the name, the main ingredients, or the page's full ingredient list.
       .filter(({ c, page }) => !someoneWontEat([c.title, ...(c.main_ingredients ?? []), ...page.ingredients].join("\n"), profiles))
+      // Ones we could fully check come first, so they're picked when there are enough.
+      .sort((a, b) => Number(b.checked) - Number(a.checked))
       .slice(0, WANT)
-      .map(({ c, page }) => ({
+      .map(({ c, page, checked }) => ({
         title: c.title.trim().slice(0, 120),
         url: c.url,
         site: (c.site?.trim() || siteOf(c.url)).slice(0, 60),
@@ -397,6 +403,7 @@ Deno.serve(async (req) => {
         image: page.image,
         minutes: page.minutes,
         weeknight_tags: cleanWeeknightTags(quick && page.minutes === null ? [...(c.weeknight_tags ?? []), "quick"] : c.weeknight_tags, { total_min: page.minutes }),
+        checked,
       }));
     if (!ideas.length) throw new HttpError(502, "The ideas found didn't suit everyone this time. Try again.");
 

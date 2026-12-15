@@ -20,7 +20,7 @@ import { QUICK_MAX_MINUTES } from "../../lib/weeknight";
  * From the passport's "Where should we go next?", ?country=PE looks for dishes from that country.
  */
 
-type Idea = { title: string; url: string; site: string; why: string; image: string | null; minutes?: number | null; weeknight_tags?: string[] };
+type Idea = { title: string; url: string; site: string; why: string; image: string | null; minutes?: number | null; weeknight_tags?: string[]; /** Missing on ideas saved before this existed: those count as not checked */ checked?: boolean };
 type IdeaSet = { id: string; created_at: string; based_on: "ratings" | "tastes"; items: Idea[] };
 
 export function Component() {
@@ -289,6 +289,11 @@ function IdeaCard({ idea, editor, plannedOn, onBook, onWeek, onNo }: {
         </p>
         <WeeknightBadges tags={idea.weeknight_tags} className="mt-2" />
         <p className="mt-2 flex-1 text-lg leading-snug">{idea.why}</p>
+        {idea.checked !== true && (
+          <p className="mt-3 rounded-xl border-2 border-[#B45309] bg-[#FEF3C7] p-2.5 text-base font-semibold text-[#6B3206]">
+            <span aria-hidden>⚠</span> Couldn't fully check ingredients — check before cooking
+          </p>
+        )}
         <div className="mt-3 grid gap-2">
           {editor && (
             <div className="grid grid-cols-2 gap-2">

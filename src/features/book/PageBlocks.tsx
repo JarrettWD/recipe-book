@@ -24,6 +24,14 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
   switch (block.kind) {
     case "header":
       return <Header recipe={recipe} />;
+    case "allergy":
+      return (
+        <div className="pt-3 empty:hidden">
+          <AllergyWarning recipe={recipe} />
+        </div>
+      );
+    case "photo":
+      return <RecipePhoto recipe={recipe} variant="book" />;
     case "running":
       return (
         <div className="flex items-center gap-2 pb-1 text-sm font-semibold tracking-[0.14em] text-ink-soft uppercase">
@@ -208,12 +216,6 @@ function Header({ recipe }: { recipe: BookRecipe }) {
       <div className="pt-3">
         <MeasureBar recipe={recipe} />
       </div>
-
-      <div className="pt-3 empty:hidden">
-        <AllergyWarning recipe={recipe} />
-      </div>
-
-      <RecipePhoto recipe={recipe} variant="book" />
     </div>
   );
 }

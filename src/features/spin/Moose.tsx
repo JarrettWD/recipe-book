@@ -35,6 +35,9 @@ export const MoosePointer = forwardRef<SVGSVGElement, { className?: string; styl
   },
 );
 
+/** The Canadian maple leaf on his apron, drawn around 0,0 */
+const MAPLE_LEAF = "M0.0 -11.0 L2.1 -7.2 L4.1 -8.1 L3.0 -2.4 L5.9 -5.5 L6.6 -3.9 L9.9 -4.5 L8.8 -1.2 L10.6 -0.3 L5.5 4.0 L6.2 5.9 L0.7 5.2 L0.7 11.0 L-0.7 11.0 L-0.7 5.2 L-6.2 5.9 L-5.5 4.0 L-10.6 -0.3 L-8.8 -1.2 L-9.9 -4.5 L-6.6 -3.9 L-5.9 -5.5 L-3.0 -2.4 L-4.1 -8.1 L-2.1 -7.2 Z";
+
 const SMALL_ANTLER = "M126 64 C110 60 96 50 90 36 L82 42 L84 28 L74 34 L72 22 L64 32 C62 46 74 66 122 74 Z";
 
 export type MooseMode = "still" | "dance" | "pose" | "hello";
@@ -79,7 +82,7 @@ export function DancingMoose({ mode, className }: { mode: MooseMode; className?:
         <rect x="104" y="128" width="92" height="104" rx="38" fill="#9A6234" />
         <path d="M116 140 H184 V214 C184 226 174 234 162 234 H138 C126 234 116 226 116 214 Z" fill="#FFFFFF" />
         <path d="M136 140 V130 M164 140 V130" stroke="#FFFFFF" strokeWidth="5" />
-        <circle cx="150" cy="186" r="9" fill="#FF4FA3" />
+        <path transform="translate(150 186)" d={MAPLE_LEAF} fill="#D52B1E" />
         <path d={SMALL_ANTLER} fill="#D9A86C" stroke="#8B5A2B" strokeWidth="2" />
         <path transform="translate(300 0) scale(-1 1)" d={SMALL_ANTLER} fill="#D9A86C" stroke="#8B5A2B" strokeWidth="2" />
         <ellipse cx="150" cy="88" rx="34" ry="38" fill="#9A6234" />

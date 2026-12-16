@@ -96,7 +96,7 @@ export function Component() {
 
   return (
     <div className="h-dvh overflow-y-auto bg-paper">
-      <div className="sticky top-0 z-10">
+      <div data-sheet-below className="sticky top-0 z-10">
         <header className="relative z-20 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule bg-paper/95 px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur">
           <Link to={id ? `/book/${id}` : "/book"} className="btn-ghost text-lg">
             ← Back to book

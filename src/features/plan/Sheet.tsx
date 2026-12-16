@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { PageSheet } from "../../components/PageSheet";
 import { dayLabel } from "./week";
 
 /** Bottom sheet on phones, centred on tablets. */
@@ -30,16 +31,17 @@ export function Sheet({ heading, onClose, children, footer }: { heading: string;
 }
 
 /** Pick a day of the week; shows what's already planned on each. */
-export function DayChooser({ heading, days, plan, onPick, onClose }: {
+export function DayChooser({ heading, days, plan, onPick, onClose, inPage }: {
   heading: string;
   days: string[];
   plan: Record<string, { title: string }[]>;
   onPick: (day: string) => void;
   onClose: () => void;
+  /** Opened from a PageSheet: the same kind of sheet, on top of it */
+  inPage?: boolean;
 }) {
-  return (
-    <Sheet heading={heading} onClose={onClose}>
-      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4">
+  const list = (
+      <ul className={inPage ? "space-y-2" : "min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-4"}>
         {days.map((day) => (
           <li key={day}>
             <button type="button" onClick={() => onPick(day)} className="tap flex w-full items-center gap-3 rounded-xl border border-rule bg-white/70 px-4 py-3 text-left hover:bg-paper-deep">
@@ -49,6 +51,8 @@ export function DayChooser({ heading, days, plan, onPick, onClose }: {
           </li>
         ))}
       </ul>
-    </Sheet>
   );
+  return inPage
+    ? <PageSheet heading={heading} onClose={onClose}>{list}</PageSheet>
+    : <Sheet heading={heading} onClose={onClose}>{list}</Sheet>;
 }

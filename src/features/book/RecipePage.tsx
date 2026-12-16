@@ -8,7 +8,7 @@ import { FamilyRatings } from "../ratings/FamilyRatings";
 import { ChapterLabel } from "./PageBlocks";
 import { GoesWellWith } from "../pairings/GoesWellWith";
 import { EditLink } from "./EditLink";
-import { OriginalLink } from "./OriginalLink";
+import { SourceLine } from "./SourceLine";
 import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
@@ -47,7 +47,6 @@ function Recipe({ recipe, pageNumber, showCookButton, wideIngredients }: Props) 
       <WeeknightBadges tags={recipe.weeknight_tags} size="lg" className="mt-3" />
       <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
         <OriginBadge key={recipe.id} recipe={recipe} />
-        <OriginalLink recipe={recipe} />
       </div>
 
       {/* Meta strip */}
@@ -145,6 +144,9 @@ function Recipe({ recipe, pageNumber, showCookButton, wideIngredients }: Props) 
       </div>
 
       <p className="mt-auto pt-6 text-center font-display text-sm text-ink-soft">— {pageNumber} —</p>
+      <div className="flex justify-center text-sm text-ink-soft empty:hidden">
+        <SourceLine recipe={recipe} />
+      </div>
     </article>
   );
 }

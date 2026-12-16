@@ -10,7 +10,7 @@ import { COMMON_ITEMS, hasTastes, type TasteList, type TasteProfile } from "./ma
  * Taste profiles: loves, dislikes, "won't eat", allergies and a short note for everyone on the family
  * list. Owners/editors edit anyone's; a kid edits only their own and can't change allergies; viewers
  * don't see this page. The database enforces the same rules.
- * /tastes?mine=1 (from the "Tell Moose what you like!" card) opens the signed-in person's own profile.
+ * /tastes?mine=1 (from the "Tell Chef Moose what you like!" card) opens the signed-in person's own profile.
  */
 
 const LISTS: { key: TasteList; label: string; short: string; chip: string; on: string }[] = [

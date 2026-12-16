@@ -56,7 +56,7 @@ export function ArrangeToggle({ value, onChange, stacked = false }: { value: Arr
 /** Phones and tablet portrait: a horizontal strip of chips under the header. */
 export function ChapterChips({ sections, activeId, onSelect, label, lead }: Props) {
   return (
-    <nav aria-label={label} className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto border-b border-rule bg-paper px-3 py-2">
+    <nav data-sheet-below aria-label={label} className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto border-b border-rule bg-paper px-3 py-2">
       {lead && <div className="shrink-0 pr-1">{lead}</div>}
       {sections.map((s, i) => {
         const active = s.id === activeId;
@@ -95,14 +95,14 @@ export function ChapterChips({ sections, activeId, onSelect, label, lead }: Prop
 /** Tablet landscape / desktop: tabs down the right edge of the book. */
 export function ChapterEdgeTabs({ sections, activeId, onSelect, label, lead }: Props) {
   return (
-    <div className="flex min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 flex-col gap-2">
       {lead}
-      <nav aria-label={label} className="flex min-h-0 w-40 shrink-0 flex-col gap-1.5 overflow-y-auto py-2">
+      <nav aria-label={label} className="no-scrollbar flex min-h-0 w-40 flex-col gap-0.5 overflow-y-auto py-1">
         {sections.map((s, i) => {
           const active = s.id === activeId;
           const newGroup = s.group && s.group !== sections[i - 1]?.group;
           return (
-            <div key={s.id} className="flex flex-col gap-1.5">
+            <div key={s.id} className="flex shrink-0 flex-col gap-1.5">
               {newGroup && <p className="mt-1 pl-2 text-xs font-bold tracking-[0.15em] text-ink-soft uppercase">{s.group}</p>}
               <button
                 type="button"
@@ -123,7 +123,7 @@ export function ChapterEdgeTabs({ sections, activeId, onSelect, label, lead }: P
         <Link
           to="/dungeon"
           aria-label="The Dungeon: recipes sent away"
-          className="tap mt-2 flex -translate-x-1.5 items-center gap-2 rounded-r-xl border border-l-0 border-dashed border-[#4A3F5C]/50 bg-paper/60 py-2 pr-3 pl-4 text-base font-semibold text-[#4A3F5C] transition-all hover:translate-x-0"
+          className="tap mt-1 flex shrink-0 -translate-x-1.5 items-center gap-2 rounded-r-xl border border-l-0 border-dashed border-[#4A3F5C]/50 bg-paper/60 py-2 pr-3 pl-4 text-base font-semibold text-[#4A3F5C] transition-all hover:translate-x-0"
         >
           <DungeonDoorIcon className="size-5" />
           Dungeon

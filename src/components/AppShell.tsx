@@ -45,7 +45,7 @@ export function AppShell() {
   return (
     // Short screens: the whole page scrolls, so the header scrolls away with the recipe.
     <div className="flex h-svh flex-col short:h-auto short:min-h-svh print:block print:h-auto">
-      <header className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] print:hidden">
+      <header data-sheet-below className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] print:hidden">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-1.5">
           <h1 className="mr-auto truncate font-display text-lg font-semibold text-accent xl:text-2xl">
             {/* Phones: no title, so the menu fits. Tablets: a small cookbook mark. */}

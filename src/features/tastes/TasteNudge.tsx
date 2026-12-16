@@ -5,7 +5,7 @@ import type { Profile } from "../../lib/types";
 import { hasTastes, type TasteProfile } from "./match";
 
 /*
- * "Tell Moose what you like!": shown once to someone whose own taste profile is empty. Either button ends it
+ * "Tell Chef Moose what you like!": shown once to someone whose own taste profile is empty. Either button ends it
  * for good. That's remembered on their login (Supabase user metadata, which only they can change), not on the
  * phone, so it doesn't come back on another device and each person sharing a tablet gets their own.
  */
@@ -50,7 +50,7 @@ export function TasteNudge({ me }: { me: Profile }) {
   return (
     <section aria-labelledby="taste-nudge"
       className="pop-in fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-md rounded-2xl border-2 border-[#E3B04B] bg-[#FFF8E6] p-4 shadow-2xl print:hidden">
-      <h2 id="taste-nudge" className="text-xl font-semibold sm:text-2xl">Tell Moose what you like! <span aria-hidden>😋</span></h2>
+      <h2 id="taste-nudge" className="text-xl font-semibold sm:text-2xl">Tell Chef Moose what you like! <span aria-hidden>😋</span></h2>
       <p className="mt-1 text-lg leading-snug">Pick what you love and what you won't eat, and Moose's ideas will suit you better.</p>
       <div className="mt-3 flex gap-2">
         <button type="button" className="btn-primary h-14 flex-1 rounded-full px-3 text-lg whitespace-nowrap" onClick={() => done(true)}>Fill in my tastes</button>

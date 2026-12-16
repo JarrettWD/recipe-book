@@ -264,6 +264,13 @@ function Book() {
   };
   const toggle = <ArrangeToggle value={arrangement} onChange={arrange} stacked={layout === "wide"} />;
 
+  const mooseButtons = (variant: "bar" | "float") => (
+    <>
+      <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant={variant} onNoteSaved={noteSaved} />
+      <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant={variant} onNoteSaved={noteSaved} />
+    </>
+  );
+
   // An arrow function made after the checks above, so TypeScript knows `recipes` is loaded here.
   const view = () => {
   if (layout === "phone") {
@@ -331,10 +338,11 @@ function Book() {
           onRecipeChange={onPageChange}
           twoColumnIngredients={twoColumns}
           rail={layout === "wide" ? <ChapterEdgeTabs {...tabProps} lead={toggle} /> : undefined}
+          // In the rail, not floating: floating there they'd cover the last chapter tabs.
+          railFoot={layout === "wide" ? <div className="flex min-h-14 shrink-0 justify-center gap-3">{isRecipe && mooseButtons("bar")}</div> : undefined}
         />
       </div>
-      {isRecipe && <AskMooseButton key={current.id} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
-      {isRecipe && <LeftoversButton key={`l-${current.id}`} recipeId={current.id} recipeTitle={current.title} variant="float" onNoteSaved={noteSaved} />}
+      {isRecipe && layout === "tablet" && mooseButtons("float")}
     </div>
   );
   };

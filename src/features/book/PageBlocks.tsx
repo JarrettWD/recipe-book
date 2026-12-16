@@ -8,7 +8,6 @@ import { noteItems, type Block } from "./paginate";
 import { FamilyRatings } from "../ratings/FamilyRatings";
 import { GoesWellWith } from "../pairings/GoesWellWith";
 import { EditLink } from "./EditLink";
-import { OriginalLink } from "./OriginalLink";
 import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
@@ -192,7 +191,6 @@ function Header({ recipe }: { recipe: BookRecipe }) {
         <span className="rounded-full border border-dashed border-rule px-3 py-1 text-ink-soft">Variations coming soon</span>
         <span className="ml-auto flex flex-wrap justify-end gap-2">
           <OriginBadge key={recipe.id} recipe={recipe} />
-          <OriginalLink recipe={recipe} />
           <EditLink recipeId={recipe.id} title={recipe.title} />
         </span>
       </div>
@@ -243,19 +241,24 @@ export function PaperPage({
   pageNumber,
   children,
   contentRef,
+  foot,
 }: {
   pageNumber: number | null;
   children?: React.ReactNode;
   contentRef?: React.Ref<HTMLDivElement>;
+  /** Small print beside the page number (where the recipe came from). It takes no room from the page. */
+  foot?: React.ReactNode;
 }) {
   return (
     <div className="paper flex h-full flex-col overflow-hidden px-8 pt-7 pb-2">
       <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {children}
       </div>
-      <p className="h-8 shrink-0 pt-2 text-center font-display text-sm text-ink-soft">
-        {pageNumber != null ? `— ${pageNumber} —` : ""}
-      </p>
+      <div className="grid h-8 shrink-0 grid-cols-[1fr_auto_1fr] gap-2 text-sm text-ink-soft">
+        {/* The links are taller than this strip, so they're easy to tap: they reach into the page's edge. */}
+        <div className="-mt-1 -mb-2 flex h-11 items-center">{foot}</div>
+        <p className="pt-2 text-center font-display">{pageNumber != null ? `— ${pageNumber} —` : ""}</p>
+      </div>
     </div>
   );
 }

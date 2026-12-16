@@ -3,7 +3,8 @@ import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import type { FamilyNote } from "../../lib/types";
 import { planMeal } from "../plan/api";
-import { DayChooser, Sheet } from "../plan/Sheet";
+import { PageSheet } from "../../components/PageSheet";
+import { DayChooser } from "../plan/Sheet";
 import { addDays, dayLabel, weekDays, weekFrom } from "../plan/week";
 import { DancingMoose } from "../spin/Moose";
 
@@ -124,20 +125,26 @@ export function LeftoversSheet({ of: start, week, onClose, onNoteSaved, onPlanne
   const forRecipe = !!of && "recipe" in of;
 
   return (
-    <Sheet heading={of ? `Leftover ${labelOf(of)}` : "Leftover ideas"} onClose={onClose}>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {/* Typed leftovers (also "something else" after an answer) */}
-        {(!start || "text" in (start ?? {})) && (
-          <form onSubmit={submit} className="mb-4">
-            <label htmlFor={inputId} className="label">What can I make with leftover…</label>
-            <div className="flex gap-2">
-              <input id={inputId} className="field h-14 text-lg" maxLength={200} value={text} onChange={(e) => setText(e.target.value)}
-                placeholder="e.g. half a roast chicken and rice" autoComplete="off" enterKeyHint="go" />
-              <button type="submit" className="btn-primary h-14 shrink-0 px-5 text-lg" disabled={busy || !text.trim()}>Ask</button>
-            </div>
-          </form>
-        )}
-
+    <PageSheet
+      heading="Leftover ideas"
+      sub={of ? `For leftover ${labelOf(of)}` : undefined}
+      icon={<span aria-hidden className="text-3xl">💡</span>}
+      headerClass="bg-[#FFF3C4]"
+      onClose={onClose}
+      // Typed leftovers (also "something else" after an answer)
+      footer={(!start || "text" in start) && (
+        <form onSubmit={submit}>
+          <label htmlFor={inputId} className="label">What can I make with leftover…</label>
+          <div className="flex gap-2">
+            <input id={inputId} className="field h-14 min-w-0 flex-1 text-lg" maxLength={200} value={text} onChange={(e) => setText(e.target.value)}
+              placeholder="e.g. half a roast chicken and rice" autoComplete="off" enterKeyHint="go" />
+            <button type="submit" className="btn-primary h-14 shrink-0 px-5 text-lg" disabled={busy || !text.trim()}>Ask</button>
+          </div>
+        </form>
+      )}
+    >
+      <div className="wrap-anywhere">
+        {!of && !busy && <p className="text-lg text-ink-soft">Tell Moose what's left over to get three new meal ideas.</p>}
         {busy && (
           <div role="status" className="flex items-center gap-3 rounded-2xl bg-[#F4E6CF] p-4">
             <DancingMoose mode="dance" className="size-16 shrink-0" />
@@ -208,10 +215,10 @@ export function LeftoversSheet({ of: start, week, onClose, onNoteSaved, onPlanne
         )}
       </div>
       {placing && (
-        <DayChooser heading={`Which day for ${placing.name}?`} days={weekDays(monday)} plan={weekPlan}
+        <DayChooser inPage heading={`Which day for ${placing.name}?`} days={weekDays(monday)} plan={weekPlan}
           onPick={(day) => void addToDay(placing, day)} onClose={() => setPlacing(null)} />
       )}
-    </Sheet>
+    </PageSheet>
   );
 }
 

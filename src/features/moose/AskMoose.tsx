@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { createPortal } from "react-dom";
 import { supabase } from "../../lib/supabase";
 import { canEdit, useAuth } from "../../lib/auth";
 import type { FamilyNote } from "../../lib/types";
+import { PageSheet } from "../../components/PageSheet";
 import { DancingMoose } from "../spin/Moose";
 
 /*
@@ -103,25 +103,23 @@ function MooseSheet({
 }) {
   const { profile } = useAuth();
   const editor = canEdit(profile);
-  const ref = useRef<HTMLDialogElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [limitHit, setLimitHit] = useState(false);
   const [savingAt, setSavingAt] = useState<number | null>(null);
-  const titleId = useId();
   const inputId = useId();
 
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-
-  // Keep the newest message in view.
+  // A new question or an error: go to the end. An answer: go to where it starts, so a long one reads from the top.
+  const lastRole = msgs.at(-1)?.role;
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [msgs.length, busy, error]);
+    if (!el) return;
+    const answer = lastRole === "moose" && !busy && !error ? el.querySelector<HTMLElement>("[data-last]") : null;
+    const top = answer ? answer.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12 : el.scrollHeight;
+    if (msgs.length || busy || error) el.scrollTo({ top, behavior: "smooth" });
+  }, [msgs.length, lastRole, busy, error]);
 
   async function ask(question: string) {
     const q = question.trim();
@@ -190,32 +188,53 @@ function MooseSheet({
 
   const firstName = profile?.display_name ?? "there";
 
-  return createPortal(
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
+  return (
+    <PageSheet
+      heading="Ask Moose"
+      sub={`About ${recipeTitle}`}
+      icon={<DancingMoose mode={busy ? "dance" : "still"} className="size-14 shrink-0 short:size-10" />}
+      headerClass="bg-[#F4E6CF]"
+      closeLabel="Close Moose"
       onClose={onClose}
-      className="m-0 mt-auto flex h-[88dvh] max-h-none w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-paper p-0 text-ink shadow-2xl backdrop:bg-ink/45 sm:m-auto sm:h-[min(86dvh,48rem)] sm:w-[min(40rem,calc(100vw-2rem))] sm:rounded-3xl"
+      scrollRef={listRef}
+      footer={
+        <>
+        <form onSubmit={submit} className="flex items-end gap-2">
+          <label htmlFor={inputId} className="sr-only">Your question for Moose</label>
+          <textarea
+            id={inputId}
+            rows={1}
+            maxLength={600}
+            value={text}
+            disabled={limitHit}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void ask(text);
+              }
+            }}
+            placeholder={limitHit ? "Moose is napping until tomorrow" : "Ask Moose…"}
+            className="field field-sizing-content max-h-32 min-h-14 flex-1 resize-none py-2.5 text-lg"
+          />
+          <button type="submit" className="btn-primary h-14 shrink-0 px-5 text-lg" disabled={busy || limitHit || !text.trim()}>
+            Ask
+          </button>
+        </form>
+        {remaining != null && remaining <= 5 && !limitHit && (
+          <p className="mt-1.5 text-sm text-ink-soft">
+            {remaining === 0 ? "That was your last question for today." : `${remaining} question${remaining === 1 ? "" : "s"} left today.`}
+          </p>
+        )}
+        </>
+      }
     >
-      {/* Header */}
-      <div className="flex shrink-0 items-center gap-3 border-b border-rule bg-[#F4E6CF] px-4 py-2">
-        <DancingMoose mode={busy ? "dance" : "still"} className="size-14 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <h2 id={titleId} className="font-display text-2xl leading-tight font-semibold">Ask Moose</h2>
-          <p className="truncate text-sm text-ink-soft">About {recipeTitle}</p>
-        </div>
-        <button type="button" onClick={() => ref.current?.close()} aria-label="Close Moose" className="tap grid size-12 shrink-0 place-items-center rounded-full text-3xl text-ink-soft hover:bg-paper">
-          ×
-        </button>
-      </div>
-
-      {/* Chat */}
-      <div ref={listRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
+      <div className="space-y-3" aria-live="polite">
         <Bubble role="moose">
           Hi {firstName}! I'm Moose 🫎 I know this recipe inside out. Ask me anything, or tap a question below.
         </Bubble>
         {msgs.map((m, i) => (
-          <div key={i}>
+          <div key={i} data-last={i === msgs.length - 1 || undefined}>
             <Bubble role={m.role}>{m.text}</Bubble>
             {m.role === "moose" && !m.local && editor && (
               <div className="mt-1 ml-1">
@@ -241,48 +260,17 @@ function MooseSheet({
         )}
         {error && <p role="alert" className="rounded-xl bg-accent/10 p-3 text-accent">{error}</p>}
       </div>
-
-      {/* Starters + question box */}
-      <div className="shrink-0 border-t border-rule bg-paper px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {/* Before the first question: every starter on show. After: one row that scrolls sideways. */}
-        <div className={`-mx-3 flex gap-2 px-3 pb-2 ${msgs.length === 0 ? "flex-wrap" : "overflow-x-auto"}`} role="group" aria-label="Quick questions">
+      {!busy && !limitHit && (
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Quick questions">
           {STARTERS.map((s) => (
-            <button key={s} type="button" disabled={busy || limitHit} onClick={() => void ask(s)}
-              className="tap shrink-0 rounded-full border-2 border-[#7A5A3A]/30 bg-[#F4E6CF] px-4 text-base font-semibold whitespace-nowrap hover:bg-[#EBD7B5] disabled:opacity-50">
+            <button key={s} type="button" onClick={() => void ask(s)}
+              className="tap rounded-full border-2 border-[#7A5A3A]/30 bg-[#F4E6CF] px-4 text-base font-semibold hover:bg-[#EBD7B5]">
               {s}
             </button>
           ))}
         </div>
-        <form onSubmit={submit} className="flex items-end gap-2">
-          <label htmlFor={inputId} className="sr-only">Your question for Moose</label>
-          <textarea
-            id={inputId}
-            rows={1}
-            maxLength={600}
-            value={text}
-            disabled={limitHit}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void ask(text);
-              }
-            }}
-            placeholder={limitHit ? "Moose is napping until tomorrow" : "Ask Moose…"}
-            className="field max-h-32 min-h-12 flex-1 resize-none py-2.5 text-lg"
-          />
-          <button type="submit" className="btn-primary h-12 shrink-0 px-5 text-lg" disabled={busy || limitHit || !text.trim()}>
-            Ask
-          </button>
-        </form>
-        {remaining != null && remaining <= 5 && !limitHit && (
-          <p className="mt-1.5 text-sm text-ink-soft">
-            {remaining === 0 ? "That was your last question for today." : `${remaining} question${remaining === 1 ? "" : "s"} left today.`}
-          </p>
-        )}
-      </div>
-    </dialog>,
-    document.body,
+      )}
+    </PageSheet>
   );
 }
 
@@ -291,7 +279,7 @@ function Bubble({ role, children }: { role: Msg["role"]; children: React.ReactNo
   return (
     <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
       <div
-        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-lg leading-snug whitespace-pre-line ${
+        className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-lg leading-snug wrap-anywhere whitespace-pre-line ${
           mine ? "rounded-br-md bg-accent text-paper" : "rounded-bl-md border border-rule bg-white/70"
         }`}
       >

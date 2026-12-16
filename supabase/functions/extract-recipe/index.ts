@@ -126,6 +126,8 @@ ${ORIGIN_RULE}
 - Only use what the content itself says. Never fill in ingredients, amounts or steps from your own knowledge of the dish. If it only talks about a dish (a story, a teaser, "watch the video") without listing its ingredients, or isn't a recipe at all, set is_recipe to false and leave the lists empty. If it lists the ingredients but gives no method, set is_recipe to true and leave steps empty.`;
 
 // ───────────── Pasted text (a video description, an email, a text from Grandma) ─────────────
+/** Gets a line of its own when Claude picks a chapter, so a saucy main isn't filed here. */
+const SAUCES = "Sauces & Dressings";
 const MAX_PASTE_CHARS = 30_000;
 const TEXT_PROMPT = SYSTEM_PROMPT
   .replace("You turn recipe web pages into", "You turn recipes pasted as plain text (a video description, an email, a text message) into")
@@ -620,7 +622,10 @@ Deno.serve(async (req) => {
       }
       return askClaude(...args);
     };
-    const chapterLine = `Chapters in our book: ${chapterNames.length ? chapterNames.join(", ") : "(none)"}`;
+    const chapterLine = `Chapters in our book: ${chapterNames.length ? chapterNames.join(", ") : "(none)"}` +
+      (chapterNames.includes(SAUCES)
+        ? `\n"${SAUCES}" is for a recipe that is itself a sauce, dressing, marinade, dip, gravy, salsa or pesto. A dish that only comes with a sauce or is marinated belongs in the chapter for that dish.`
+        : "");
 
     // ── Photos ──
     if (body.photos !== undefined) {

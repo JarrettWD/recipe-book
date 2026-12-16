@@ -3,6 +3,7 @@ import type { BookRecipe } from "../../lib/types";
 import { FlipBook, type BookSpec, type FlipBookHandle } from "./FlipBook";
 import { BlockView, INGREDIENT_GRID, IngredientRow, PaperPage } from "./PageBlocks";
 import { allBlocks, blockKey, colIngKey, paginate, type BookPage } from "./paginate";
+import { SourceLine } from "./SourceLine";
 import { useMeasureKey } from "../measure/store";
 
 export interface PaginatedBookHandle {
@@ -18,6 +19,8 @@ interface Props {
   twoColumnIngredients: boolean;
   /** Spread mode: shown in a rail on the right (chapter tabs), with the page-turn buttons beneath. */
   rail?: React.ReactNode;
+  /** Spread mode: at the foot of the rail, under the page-turn buttons (the Moose buttons). */
+  railFoot?: React.ReactNode;
 }
 
 const NAV_BTN =
@@ -38,7 +41,7 @@ function pageSize(w: number, h: number, mode: "single" | "spread") {
  * splits recipes into fixed pages (no scrolling, no shrinking), then hands them to page-flip.
  */
 export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function PaginatedBook(
-  { recipes, mode, startRecipe, onRecipeChange, twoColumnIngredients, rail },
+  { recipes, mode, startRecipe, onRecipeChange, twoColumnIngredients, rail, railFoot },
   ref,
 ) {
   const areaRef = useRef<HTMLDivElement>(null);
@@ -156,8 +159,11 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
       const p = pages![i];
       const recipe = recipes[p.recipeIndex];
       const blank = p.blocks.length === 1 && p.blocks[0].kind === "blank";
+      // The credit goes at the foot of the recipe's last page (a blank page after it doesn't count).
+      const next = pages![i + 1];
+      const last = !blank && (next?.recipeIndex !== p.recipeIndex || next.blocks[0]?.kind === "blank");
       return (
-        <PaperPage pageNumber={blank ? null : i + 1}>
+        <PaperPage pageNumber={blank ? null : i + 1} foot={last && <SourceLine recipe={recipe} />}>
           {p.blocks.map((b) => (
             <BlockView key={blockKey(p.recipeIndex, b)} block={b} recipe={recipe} />
           ))}
@@ -193,12 +199,13 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
       {mode === "single" ? (
         nextBtn
       ) : (
-        <div className="flex h-full w-40 shrink-0 flex-col justify-center gap-4">
+        <div data-sheet-beside className="flex h-full w-40 shrink-0 flex-col justify-center gap-2">
           {rail}
-          <div className="flex justify-center gap-3">
+          <div className="flex shrink-0 justify-center gap-3">
             {prevBtn}
             {nextBtn}
           </div>
+          {railFoot}
         </div>
       )}
 

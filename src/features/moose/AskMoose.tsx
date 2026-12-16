@@ -62,9 +62,10 @@ export function AskMooseButton({
 
   return (
     <>
-      <button type="button" className={BUTTON[variant]} onClick={() => setOpen(true)} aria-label="Ask Moose, the cooking helper" title="Ask Moose">
+      <button type="button" className={BUTTON[variant]} onClick={() => setOpen(true)} aria-label="Ask Chef Moose, the cooking helper" title="Ask Chef Moose">
         <DancingMoose mode="still" className={variant === "header" ? "size-10" : "size-12"} />
-        {withLabel && <span>Ask Moose</span>}
+        {/* Cook mode on a phone: just the name, so it fits beside the other buttons */}
+        {withLabel && <span className="whitespace-nowrap"><span className={variant === "header" ? "max-sm:hidden" : ""}>Ask </span>Chef Moose</span>}
       </button>
       {open && (
         <MooseSheet
@@ -141,7 +142,7 @@ function MooseSheet({
       setRemaining(data.remaining);
       return;
     }
-    let message = "Moose couldn't answer just now. Check the connection and try again.";
+    let message = "Chef Moose couldn't answer just now. Check the connection and try again.";
     let limit = false;
     const ctx = (error as { context?: Response } | null)?.context;
     if (ctx && typeof ctx.json === "function") {
@@ -190,17 +191,17 @@ function MooseSheet({
 
   return (
     <PageSheet
-      heading="Ask Moose"
+      heading="Ask Chef Moose"
       sub={`About ${recipeTitle}`}
       icon={<DancingMoose mode={busy ? "dance" : "still"} className="size-14 shrink-0 short:size-10" />}
       headerClass="bg-[#F4E6CF]"
-      closeLabel="Close Moose"
+      closeLabel="Close Chef Moose"
       onClose={onClose}
       scrollRef={listRef}
       footer={
         <>
         <form onSubmit={submit} className="flex items-end gap-2">
-          <label htmlFor={inputId} className="sr-only">Your question for Moose</label>
+          <label htmlFor={inputId} className="sr-only">Your question for Chef Moose</label>
           <textarea
             id={inputId}
             rows={1}
@@ -214,7 +215,7 @@ function MooseSheet({
                 void ask(text);
               }
             }}
-            placeholder={limitHit ? "Moose is napping until tomorrow" : "Ask Moose…"}
+            placeholder={limitHit ? "Chef Moose is napping until tomorrow" : "Ask Chef Moose…"}
             className="field field-sizing-content max-h-32 min-h-14 flex-1 resize-none py-2.5 text-lg"
           />
           <button type="submit" className="btn-primary h-14 shrink-0 px-5 text-lg" disabled={busy || limitHit || !text.trim()}>
@@ -231,7 +232,7 @@ function MooseSheet({
     >
       <div className="space-y-3" aria-live="polite">
         <Bubble role="moose">
-          Hi {firstName}! I'm Moose 🫎 I know this recipe inside out. Ask me anything, or tap a question below.
+          Hi {firstName}! I'm Chef Moose 🫎 I know this recipe inside out. Ask me anything, or tap a question below.
         </Bubble>
         {msgs.map((m, i) => (
           <div key={i} data-last={i === msgs.length - 1 || undefined}>
@@ -253,7 +254,7 @@ function MooseSheet({
         {busy && (
           <Bubble role="moose">
             <span className="inline-flex items-center gap-1 text-ink-soft">
-              Moose is thinking
+              Chef Moose is thinking
               <span className="animate-pulse">…</span>
             </span>
           </Bubble>

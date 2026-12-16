@@ -215,7 +215,7 @@ export const FANFARES: { id: FanfareId; name: string; blurb: string }[] = [
   { id: "level", name: "Level Complete", blurb: "Fast and bouncy, with a big finish" },
   { id: "bigwin", name: "Big Win", blurb: "Slow, grand trumpets" },
   { id: "sparkle", name: "Candy Sparkle", blurb: "Twinkly, high and sweet" },
-  { id: "parade", name: "Moose Parade", blurb: "Marching band, oom-pah and drums" },
+  { id: "parade", name: "Chef Moose Parade", blurb: "Marching band, oom-pah and drums" },
   { id: "disco", name: "Dessert Disco", blurb: "Funky bass and handclaps" },
   { id: "rocket", name: "Rocket Launch", blurb: "Whoosh, countdown, liftoff!" },
 ];

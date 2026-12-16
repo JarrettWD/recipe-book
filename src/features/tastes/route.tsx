@@ -78,7 +78,7 @@ function Tastes({ me }: { me: Profile }) {
       <h2 className="font-display text-3xl font-semibold sm:text-4xl">Taste profiles</h2>
       <p className="mt-1 text-ink-soft">
         What everyone loves, doesn't like, won't eat or is allergic to. Recipe pages use it for "Who'll like this?" and allergy
-        warnings, and Moose uses it to suggest swaps.
+        warnings, and Chef Moose uses it to suggest swaps.
       </p>
       {error && <p role="alert" className="mt-4 rounded-lg bg-accent/10 p-3 text-accent">Couldn't load the profiles: {error}</p>}
       {!members && !error && <p className="mt-6 text-ink-soft" role="status">Loading…</p>}

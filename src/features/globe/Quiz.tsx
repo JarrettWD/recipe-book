@@ -80,7 +80,7 @@ export function QuizSheet({ country, onClose }: { country: string; onClose: () =
         {!questions && !error && (
           <p role="status" className="py-10 text-center text-xl">
             <span aria-hidden className="mb-2 block text-5xl">🫎🔎</span>
-            Moose is checking some {c?.name ?? ""} questions on Wikipedia…
+            Chef Moose is checking some {c?.name ?? ""} questions on Wikipedia…
           </p>
         )}
         {error && (

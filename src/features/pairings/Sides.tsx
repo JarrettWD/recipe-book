@@ -39,7 +39,7 @@ export function SidesSheet({ recipe, onClose }: { recipe: BookRecipe; onClose: (
       setRemaining(data.remaining);
       return;
     }
-    let message = "Moose couldn't answer just now. Check the connection and try again.";
+    let message = "Chef Moose couldn't answer just now. Check the connection and try again.";
     const ctx = (error as { context?: Response } | null)?.context;
     if (ctx && typeof ctx.json === "function") {
       try {
@@ -70,7 +70,7 @@ export function SidesSheet({ recipe, onClose }: { recipe: BookRecipe; onClose: (
         {busy && (
           <div role="status" className="mb-4 flex items-center gap-3 rounded-2xl bg-[#F4E6CF] p-4">
             <DancingMoose mode="dance" className="size-16 shrink-0" />
-            <p className="text-lg">Moose is thinking of sides… <span className="text-ink-soft">(10 to 20 seconds)</span></p>
+            <p className="text-lg">Chef Moose is thinking of sides… <span className="text-ink-soft">(10 to 20 seconds)</span></p>
           </div>
         )}
         {error && (
@@ -114,7 +114,7 @@ export function SidesSheet({ recipe, onClose }: { recipe: BookRecipe; onClose: (
               <button type="button" className="btn-ghost h-12" disabled={remaining === 0} onClick={() => void ask()}>🔄 Three different ideas</button>
               {remaining != null && (
                 <p className="text-sm text-ink-soft">
-                  {remaining === 0 ? "That was your last Moose question for today." : `${remaining} Moose question${remaining === 1 ? "" : "s"} left today.`}
+                  {remaining === 0 ? "That was your last Chef Moose question for today." : `${remaining} Chef Moose question${remaining === 1 ? "" : "s"} left today.`}
                 </p>
               )}
             </div>

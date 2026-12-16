@@ -361,7 +361,7 @@ function Landed({ me, country, book, celebrate, onSpinAgain, onClose }: {
         {/* Fun fact */}
         <div className="mt-3 rounded-2xl bg-[#FFF3C4] p-4 text-lg" aria-live="polite">
           <p className="text-sm font-bold tracking-widest text-[#7A4E08] uppercase">Fun fact</p>
-          {!fact && !factError && <p className="mt-1 text-ink-soft">🔎 Moose is looking one up…</p>}
+          {!fact && !factError && <p className="mt-1 text-ink-soft">🔎 Chef Moose is looking one up…</p>}
           {factError && <p className="mt-1 text-ink-soft">Couldn't get a fun fact right now.</p>}
           {fact && fact.fact && (
             <>
@@ -373,7 +373,7 @@ function Landed({ me, country, book, celebrate, onSpinAgain, onClose }: {
               )}
             </>
           )}
-          {fact && !fact.fact && <p className="mt-1 text-ink-soft">{fact.later ? "Moose has looked up lots of facts today. Try this one tomorrow!" : `Moose couldn't find a fact he could check for ${country.name} this time.`}</p>}
+          {fact && !fact.fact && <p className="mt-1 text-ink-soft">{fact.later ? "Chef Moose has looked up lots of facts today. Try this one tomorrow!" : `Chef Moose couldn't find a fact he could check for ${country.name} this time.`}</p>}
         </div>
 
         {/* 1. Recipes we have */}
@@ -396,10 +396,10 @@ function Landed({ me, country, book, celebrate, onSpinAgain, onClose }: {
         {/* 2. Moose's ideas */}
         {!viewer && (
           <section className="mt-4">
-            <h4 className="font-display text-xl font-semibold">🫎 Ask Moose for a dish</h4>
+            <h4 className="font-display text-xl font-semibold">🫎 Ask Chef Moose for a dish</h4>
             {!dishes && (
               <button type="button" className="btn-ghost mt-2 h-14 w-full text-lg" disabled={asking} onClick={() => void askMoose()}>
-                {asking ? "Moose is thinking…" : `What should we try from ${theName(country.name)}?`}
+                {asking ? "Chef Moose is thinking…" : `What should we try from ${theName(country.name)}?`}
               </button>
             )}
             {mooseError && <p role="alert" className="mt-2 rounded-xl bg-accent/10 p-3 text-accent">{mooseError}</p>}

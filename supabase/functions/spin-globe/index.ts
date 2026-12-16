@@ -69,7 +69,7 @@ async function ask(client: Anthropic, prompt: string, search: boolean, effort: "
         messages,
       } as Parameters<typeof client.beta.messages.create>[0]);
     } catch (e) {
-      if (e instanceof Anthropic.RateLimitError) throw new HttpError(429, "Moose is busy right now. Wait a minute and try again.");
+      if (e instanceof Anthropic.RateLimitError) throw new HttpError(429, "Chef Moose is busy right now. Wait a minute and try again.");
       if (e instanceof Anthropic.AuthenticationError) throw new HttpError(500, "The Anthropic API key was rejected. Check the ANTHROPIC_API_KEY secret.");
       if (e instanceof Anthropic.APIError) {
         console.error(e);
@@ -81,7 +81,7 @@ async function ask(client: Anthropic, prompt: string, search: boolean, effort: "
     messages.push({ role: "assistant", content: response.content });
   }
   if (!response) throw new HttpError(502, "Couldn't ask Claude right now. Try again.");
-  if (response.stop_reason === "refusal") throw new HttpError(422, "Moose can't help with that one.");
+  if (response.stop_reason === "refusal") throw new HttpError(422, "Chef Moose can't help with that one.");
 
   const blocks = [...messages.slice(1).flatMap((m) => m.content as Block[]), ...(response.content as Block[])];
   const found = new Set<string>();
@@ -144,7 +144,7 @@ When you're done, answer with only this JSON (no other text):
 }
 
 function dishesPrompt(name: string, who: string, kid: boolean, tastes: string) {
-  return `You are Moose, the friendly cooking helper (a cheerful moose chef) in the Deschamps family's recipe book app. The kids just spun the globe and it landed on ${name}. ${who}${kid ? " (a kid)" : ""} asked you for dishes to try.
+  return `You are Chef Moose, the friendly cooking helper (a cheerful moose chef) in the Deschamps family's recipe book app. Your name is Chef Moose: whenever you mention yourself by name, say "Chef Moose", never just "Moose". The kids just spun the globe and it landed on ${name}. ${who}${kid ? " (a kid)" : ""} asked you for dishes to try.
 
 Suggest exactly 3 classic, well-known dishes from ${name} that kids usually like and a family could make at home on a weeknight. Real dishes people there actually eat, not made-up fusion.
 ${tastes ? `\nThe family's taste profiles:\n${wrap("taste_profiles", tastes)}\n- ${SAVED_ONLY_RULE}\n- Pick dishes that avoid everyone's allergies and won't-eat foods where you can. If a classic dish usually contains someone's allergen or won't-eat food (count hidden sources: fish sauce, peanuts in sauces, gluten in soy sauce, egg in noodles, dairy in sauces), say so plainly by name in "heads_up" with an easy swap. Allergies are never played down.\n` : ""}
@@ -197,7 +197,7 @@ Deno.serve(async (req) => {
     const mode = ["fact", "dishes", "quiz"].includes(body.mode) ? (body.mode as "fact" | "dishes" | "quiz") : null;
     const country = countryByCode(typeof body.country === "string" ? body.country.trim().toUpperCase() : null);
     if (!mode || !country) throw new HttpError(400, "Which country wasn't clear.");
-    if (mode !== "fact" && me.role === "viewer") throw new HttpError(403, "Moose's ideas and quizzes are for the family who cooks.");
+    if (mode !== "fact" && me.role === "viewer") throw new HttpError(403, "Chef Moose's ideas and quizzes are for the family who cooks.");
 
     const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) throw new HttpError(500, "ANTHROPIC_API_KEY secret is not set in Supabase.");
@@ -233,7 +233,7 @@ Deno.serve(async (req) => {
     if (takeErr) throw new HttpError(500, `Couldn't check today's questions: ${takeErr.message}`);
     const t = take as { allowed: boolean; used: number; daily_limit: number };
     if (!t.allowed) {
-      throw new HttpError(429, `Moose has answered all ${t.daily_limit} of your questions for today and needs a nap! 🫎 Ask again tomorrow.`, {
+      throw new HttpError(429, `Chef Moose has answered all ${t.daily_limit} of your questions today and needs a nap! 🫎 Ask again tomorrow.`, {
         limitReached: true,
         limit: t.daily_limit,
       });
@@ -249,7 +249,7 @@ Deno.serve(async (req) => {
         .eq("household_id", me.household_id)
         .order("sort_order");
       // Never carry on as if nobody had allergies.
-      if (tastesErr) throw new HttpError(503, "Moose couldn't check the family's allergies just now. Try again in a minute.");
+      if (tastesErr) throw new HttpError(503, "Chef Moose couldn't check the family's allergies just now. Try again in a minute.");
       const tastes = (rows ?? []).flatMap((r: { display_name: string; taste_profiles: unknown }) => {
         const tp = (Array.isArray(r.taste_profiles) ? r.taste_profiles[0] : r.taste_profiles) as Omit<Taste, "name"> | null;
         return tp ? [{ name: r.display_name, ...tp }] : [];
@@ -260,7 +260,7 @@ Deno.serve(async (req) => {
         .map((d: Record<string, unknown>) => ({ name: str(d?.name, 60), what: str(d?.what, 200), kids: str(d?.kids, 160), heads_up: str(d?.heads_up, 500) }))
         .filter((d: { name: string }) => d.name)
         .slice(0, 3);
-      if (!dishes.length) throw new HttpError(502, "Moose got his ideas in a muddle. Try again.");
+      if (!dishes.length) throw new HttpError(502, "Chef Moose got his ideas in a muddle. Try again.");
       return json({ dishes, ...left });
     }
 
@@ -276,7 +276,7 @@ Deno.serve(async (req) => {
       .filter((x: { q: string; choices: string[]; answer: number; source: string | null }) =>
         x.q && x.choices.length === 3 && new Set(x.choices.map((c) => c.toLowerCase())).size === 3 && x.answer >= 0 && x.answer < 3 && x.source)
       .slice(0, 3);
-    if (questions.length < 2) throw new HttpError(502, "Moose couldn't check enough quiz questions this time. Try again.");
+    if (questions.length < 2) throw new HttpError(502, "Chef Moose couldn't check enough quiz questions this time. Try again.");
     return json({ questions, ...left });
   } catch (e) {
     if (counted && !asked) {

@@ -51,7 +51,7 @@ interface Msg {
 }
 
 function checkMessages(raw: unknown): Msg[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new HttpError(400, "Ask Moose a question first.");
+  if (!Array.isArray(raw) || raw.length === 0) throw new HttpError(400, "Ask Chef Moose a question first.");
   const msgs = raw.slice(-MAX_TURNS).map((m) => {
     const role = (m as Msg)?.role;
     const text = typeof (m as Msg)?.text === "string" ? (m as Msg).text.trim() : "";
@@ -61,7 +61,7 @@ function checkMessages(raw: unknown): Msg[] {
   // The API wants the chat to start with a question and alternate.
   while (msgs.length && msgs[0].role !== "user") msgs.shift();
   const last = msgs[msgs.length - 1];
-  if (!last || last.role !== "user") throw new HttpError(400, "Ask Moose a question first.");
+  if (!last || last.role !== "user") throw new HttpError(400, "Ask Chef Moose a question first.");
   if (last.text.length > MAX_QUESTION) throw new HttpError(400, `That's a long question! Keep it under ${MAX_QUESTION} letters.`);
   return msgs;
 }
@@ -140,7 +140,7 @@ ${wrap("taste_profiles", family)}
 }
 
 function systemPrompt(recipe: Recipe, name: string, kid: boolean, tastes: Taste[]): string {
-  return `You are Moose, the friendly cooking helper in the Deschamps family's recipe book app (a cheerful moose in an apron). You help whoever is cooking with the recipe below.
+  return `You are Chef Moose, the friendly cooking helper in the Deschamps family's recipe book app (a cheerful moose in an apron). Your name is Chef Moose: whenever you mention yourself by name, say "Chef Moose", never just "Moose". You help whoever is cooking with the recipe below.
 
 You're talking with ${name}${kid ? ", who is a kid" : ""}.
 
@@ -192,7 +192,7 @@ const LEFTOVERS_SCHEMA = {
 type Leftovers = { fridge: string; freezer: string; tip: string; ideas: { name: string; why: string; need: string[]; steps: string[] }[] };
 
 function leftoversPrompt(recipe: Recipe | null, leftover: string, name: string, kid: boolean, tastes: Taste[]): { system: string; user: string } {
-  const system = `You are Moose, the friendly cooking helper in the Deschamps family's recipe book app (a cheerful moose in an apron). You help turn leftovers into new meals.
+  const system = `You are Chef Moose, the friendly cooking helper in the Deschamps family's recipe book app (a cheerful moose in an apron). Your name is Chef Moose: whenever you mention yourself by name, say "Chef Moose", never just "Moose". You help turn leftovers into new meals.
 
 You're helping ${name}${kid ? ", who is a kid (use simple words, and say to ask a grown-up for help with knives, the stove, the oven and anything hot)" : ""}.
 
@@ -222,7 +222,7 @@ function checkLeftovers(x: unknown): Leftovers {
     .map((i) => ({ name: str(i?.name, 80), why: str(i?.why, 240), need: list(i?.need, 10, 120), steps: list(i?.steps, 8, 300) }))
     .filter((i) => i.name && i.steps.length)
     .slice(0, 3);
-  if (!ideas.length) throw new HttpError(502, "Moose lost his ideas. Try again.");
+  if (!ideas.length) throw new HttpError(502, "Chef Moose lost his ideas. Try again.");
   return { fridge: str(o?.fridge, 160), freezer: str(o?.freezer, 160), tip: str(o?.tip, 240), ideas };
 }
 
@@ -254,7 +254,7 @@ type BookItem = { id: string; title: string; ingredients: { item: string }[] | n
 type Side = { name: string; why: string; recipe_id: string | null };
 
 function sidesPrompt(recipe: Recipe, book: BookItem[], skip: string[], tastes: Taste[]): { system: string; user: string } {
-  const system = `You are Moose, the friendly cooking helper in the Deschamps family's recipe book app (a cheerful moose in an apron). You suggest what to serve with a dish.
+  const system = `You are Chef Moose, the friendly cooking helper in the Deschamps family's recipe book app (a cheerful moose in an apron). Your name is Chef Moose: whenever you mention yourself by name, say "Chef Moose", never just "Moose". You suggest what to serve with a dish.
 
 How to answer:
 - Exactly 6 side ideas, best first. The app shows the first 3 that pass its allergy check.
@@ -300,7 +300,7 @@ function checkSides(x: unknown, book: BookItem[], skip: string[], tastes: Taste[
     out.push({ name, why: typeof s.why === "string" ? s.why.trim().slice(0, 240) : "", recipe_id: ours?.id ?? null });
     if (out.length === 3) break;
   }
-  if (!out.length) throw new HttpError(502, "Moose couldn't find a side that suits everyone. Try again.");
+  if (!out.length) throw new HttpError(502, "Chef Moose couldn't find a side that suits everyone. Try again.");
   return out;
 }
 
@@ -341,7 +341,7 @@ Deno.serve(async (req) => {
       .eq("household_id", me.household_id)
       .order("created_at", { referencedTable: "family_notes" })
       .maybeSingle();
-    if (!recipe && typeof body.recipeId === "string") throw new HttpError(404, "Moose couldn't find that recipe.");
+    if (!recipe && typeof body.recipeId === "string") throw new HttpError(404, "Chef Moose couldn't find that recipe.");
 
     // Side ideas: the rest of the book (not the Dungeon), and what's linked already.
     let book: BookItem[] = [];
@@ -373,7 +373,7 @@ Deno.serve(async (req) => {
         .eq("household_id", me.household_id)
         .order("sort_order");
       // Never carry on as if nobody had allergies.
-      if (tastesErr) throw new HttpError(503, "Moose couldn't check the family's allergies just now. Try again in a minute.");
+      if (tastesErr) throw new HttpError(503, "Chef Moose couldn't check the family's allergies just now. Try again in a minute.");
       tastes = (rows ?? []).flatMap((r: { display_name: string; taste_profiles: unknown }) => {
         const tp = (Array.isArray(r.taste_profiles) ? r.taste_profiles[0] : r.taste_profiles) as Omit<Taste, "name"> | null;
         return tp ? [{ name: r.display_name, ...tp }] : [];
@@ -388,7 +388,7 @@ Deno.serve(async (req) => {
     if (!t.allowed) {
       throw new HttpError(
         429,
-        `Moose has answered all ${t.daily_limit} of your questions for today and needs a nap! 🫎 Ask again tomorrow.`,
+        `Chef Moose has answered all ${t.daily_limit} of your questions today and needs a nap! 🫎 Ask again tomorrow.`,
         { limitReached: true, limit: t.daily_limit },
       );
     }
@@ -415,28 +415,28 @@ Deno.serve(async (req) => {
           : messages.map((m) => ({ role: m.role === "moose" ? "assistant" : "user", content: m.text })),
       } as Parameters<typeof client.beta.messages.create>[0]);
     } catch (err) {
-      if (err instanceof Anthropic.RateLimitError) throw new HttpError(429, "Moose is busy right now. Wait a minute and try again.");
+      if (err instanceof Anthropic.RateLimitError) throw new HttpError(429, "Chef Moose is busy right now. Wait a minute and try again.");
       if (err instanceof Anthropic.AuthenticationError) throw new HttpError(500, "The Anthropic API key was rejected. Check the ANTHROPIC_API_KEY secret.");
-      if (err instanceof Anthropic.APIError) throw new HttpError(502, `Moose couldn't think straight (${err.status ?? "network"}). Try again.`);
+      if (err instanceof Anthropic.APIError) throw new HttpError(502, `Chef Moose couldn't think straight (${err.status ?? "network"}). Try again.`);
       throw err;
     }
 
     if (response.stop_reason === "refusal") {
-      throw new HttpError(422, "Moose can't help with that one. Try asking about the recipe another way.");
+      throw new HttpError(422, "Chef Moose can't help with that one. Try asking about the recipe another way.");
     }
     const answer = response.content
       .filter((b: { type: string }) => b.type === "text")
       .map((b: { type: string; text?: string }) => b.text ?? "")
       .join("")
       .trim();
-    if (!answer) throw new HttpError(502, "Moose lost his words. Try again.");
+    if (!answer) throw new HttpError(502, "Chef Moose lost his words. Try again.");
 
     if (lp) {
       let parsed: unknown = null;
       try {
         parsed = JSON.parse(answer);
       } catch {
-        throw new HttpError(502, "Moose got his ideas in a muddle. Try again.");
+        throw new HttpError(502, "Chef Moose got his ideas in a muddle. Try again.");
       }
       if (sidesMode) return json({ sides: checkSides(parsed, book, skip, tastes), remaining: Math.max(t.daily_limit - t.used, 0), limit: t.daily_limit });
       return json({ leftovers: checkLeftovers(parsed), remaining: Math.max(t.daily_limit - t.used, 0), limit: t.daily_limit });

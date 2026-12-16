@@ -1,0 +1,2 @@
+/** The Canadian maple leaf on Chef Moose's apron and his game-show pin, drawn around 0,0 (about 21 by 22). */
+export const MAPLE_LEAF = "M0.0 -11.0 L2.1 -7.2 L4.1 -8.1 L3.0 -2.4 L5.9 -5.5 L6.6 -3.9 L9.9 -4.5 L8.8 -1.2 L10.6 -0.3 L5.5 4.0 L6.2 5.9 L0.7 5.2 L0.7 11.0 L-0.7 11.0 L-0.7 5.2 L-6.2 5.9 L-5.5 4.0 L-10.6 -0.3 L-8.8 -1.2 L-9.9 -4.5 L-6.6 -3.9 L-5.9 -5.5 L-3.0 -2.4 L-4.1 -8.1 L-2.1 -7.2 Z";

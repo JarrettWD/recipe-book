@@ -1,3 +1,4 @@
+import { MAPLE_LEAF } from "../spin/mapleLeaf";
 import type { MooseMode } from "../spin/Moose";
 
 /*
@@ -50,6 +51,11 @@ export function GameShowMoose({ mode, className }: { mode: MooseMode; className?
           {SEQUINS.map(([x, y], i) => (
             <circle key={i} cx={x} cy={y} r={i % 3 ? 2.2 : 3} fill={i % 2 ? "#FFE08A" : "#F3E8FF"} style={{ animationDelay: `${(i * 137) % 900}ms` }} />
           ))}
+        </g>
+        {/* A maple leaf pin on his lapel (white behind it, so the red shows up on the purple and gold) */}
+        <g transform="translate(168 160)">
+          <circle r="9" fill="#FFFFFF" stroke="#B37F00" strokeWidth="1.5" />
+          <path transform="scale(0.66)" d={MAPLE_LEAF} fill="#D52B1E" />
         </g>
         {/* Head (no chef's hat tonight: he's the host) */}
         <path d={SMALL_ANTLER} fill="#D9A86C" stroke="#8B5A2B" strokeWidth="2" />

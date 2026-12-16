@@ -110,6 +110,16 @@ export function Component() {
   // Anyone can make such a link, so opening one must never read a page or use up an import by itself.
   const location = useLocation();
   const [offered, setOffered] = useState<string | null>(null);
+  // From the "Not in the book yet" wish list: the recipe that's saved next grants this wish.
+  const [wish, setWish] = useState<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const dish = params.get("wish")?.trim().slice(0, 80);
+    if (!dish || !canEdit(profile)) return;
+    setWish(dish);
+    if (!params.get("url")) navigate("/import", { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
   useEffect(() => {
     const link = new URLSearchParams(location.search).get("url")?.trim();
     if (!link || !canEdit(profile)) return;
@@ -327,6 +337,10 @@ export function Component() {
       );
       return;
     }
+    if (wish) {
+      const { error } = await supabase.rpc("grant_wish", { p_dish: wish, p_recipe: recipe.id });
+      if (error) console.warn("The wish list wasn't updated:", error.message);
+    }
     navigate(`/book/${recipe.id}`);
   }
 
@@ -345,6 +359,12 @@ export function Component() {
         </p>
       )}
 
+      {wish && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-[#C9A227]/60 bg-[#FFF3C4] p-3">
+          <p className="min-w-0 flex-1 text-lg break-words">💭 For the wish list: <strong>{wish}</strong>. When you save a recipe here from a link, text or photos, it comes off the list.</p>
+          <button type="button" className="tap h-12 rounded-full border-2 border-ink/15 bg-white px-4 font-semibold hover:bg-paper-deep" onClick={() => setWish(null)}>Not for a wish</button>
+        </div>
+      )}
       {offered && (
         <section aria-labelledby="offered" className="mt-4 rounded-2xl border-2 border-accent/50 bg-white/60 p-4">
           <h3 id="offered" className="text-xl font-semibold">Import this recipe?</h3>

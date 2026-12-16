@@ -9,14 +9,15 @@ import { AllergyGaps, AllergyWarning, useVerdicts, WhoLikes } from "../tastes/Ta
 import { buildList } from "./shopping";
 import { changeDish, planMeal, useLive, type Dish, type PlanRecipe } from "./api";
 import { addDays, dayLabel, fromIso, iso, weekDays, weekFrom, weekLabel, weekName, weekSub } from "./week";
-import { DayChooser, Sheet } from "./Sheet";
+import { Sheet } from "./Sheet";
 import { LeftoversSheet, type LeftoverOf } from "../moose/Leftovers";
 import { countryByCode, flagOf } from "../passport/countries";
-import { aNight, nightName } from "../globe/api";
 import { QuizSheet } from "../globe/Quiz";
 import { hasWeeknight, WeeknightBadges, WeeknightFilter } from "../../components/Weeknight";
 import type { WeeknightTag } from "../../lib/weeknight";
 import { pairsForPlan, sidesFor, type PlanPair } from "../pairings/plan";
+import { isTyped, REQUEST_COLS, Requests, requestText, type RequestRow } from "./Requests";
+import { WishList } from "./WishList";
 import { BusySheet, niceTime, ReminderPhone, useBusyNights } from "./busy";
 
 /*
@@ -26,6 +27,8 @@ import { BusySheet, niceTime, ReminderPhone, useBusyNights } from "./busy";
  *   serves, reorder or remove them, make the shopping list, and plan or turn down the kids' requests.
  * - Owner: the private calendar link (Google Calendar). Everyone here: Print (a plain Mon–Sun table).
  * - Kid: sees the plan, asks for recipes ("Request this!") and takes their requests back.
+ * - Kids, Owner and Editors can also ask for a dish that isn't in the book, by typing it. Those show "(not in the
+ *   book yet)" and stay on the "Not in the book yet" wish list (WishList.tsx) until there's a recipe for them.
  * - Owner/Editor: "Add sides?" under a planned recipe offers what's linked in its "Goes well with" (one tap).
  * - Country nights (from Spin the globe) show a badge and "Quiz time!" (3 checked questions for the table).
  * - Busy nights (⚽, busy.tsx): the picker puts ⚡ Quick and 🍲 Slow cooker recipes first on those days;
@@ -36,14 +39,8 @@ import { BusySheet, niceTime, ReminderPhone, useBusyNights } from "./busy";
 
 
 type PlanRow = { id: string; day: string; position: number; recipe_id: string | null; title: string; servings: number | null; country: string | null; recipes: PlanRecipe | null };
-/** A kid's request: a recipe, or a country night from Spin the globe (maybe with a dish they liked). */
-type RequestRow = { id: string; recipe_id: string | null; country: string | null; dish: string | null; requested_by: string; requester_name: string; recipes: PlanRecipe | null };
-
 /** "🌍 Peru night: Lomo saltado" -> "Lomo saltado" (what's left after the night's name). */
 const afterNight = (title: string) => title.replace(/^🌍\s*[^:]*night:?\s*/u, "");
-/** What a request is for, in words. */
-const requestText = (req: RequestRow) =>
-  req.country ? `${aNight(req.country, true)}${req.dish ? ` (${req.dish})` : ""}` : (req.recipes?.title ?? "a recipe");
 export type PickRecipe = PlanRecipe & { variation_name: string | null; chapters: { name: string; colour: string } | null };
 
 const TYPED = ["Takeout", "Leftovers", "Out with friends", "Eating out", "Pizza night", "Clean out the fridge"];
@@ -68,6 +65,14 @@ function Planner({ me }: { me: Profile }) {
   const week = weekFrom(params.get("week"));
   const days = weekDays(week);
   const today = iso(new Date());
+  // "Request a dinner" on the welcome screen comes here with ?ask=1: open the asking sheet.
+  const ask = params.get("ask") === "1";
+  useEffect(() => {
+    if (!ask) return;
+    setPicking({ request: true });
+    setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask]);
 
   /** Each day's dishes, in order */
   const [plan, setPlan] = useState<Record<string, PlanRow[]> | null>(null);
@@ -75,7 +80,6 @@ function Planner({ me }: { me: Profile }) {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [picking, setPicking] = useState<{ day: string; replace?: PlanRow } | { request: true } | null>(null);
-  const [placing, setPlacing] = useState<RequestRow | null>(null);
   const [quiz, setQuiz] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
   const [calendar, setCalendar] = useState(false);
@@ -99,7 +103,7 @@ function Planner({ me }: { me: Profile }) {
         .lte("day", addDays(week, 6))
         .order("position")
         .order("updated_at"),
-      supabase.from("meal_requests").select(`id, recipe_id, country, dish, requested_by, requester_name, recipes(${RECIPE_COLS})`).order("created_at"),
+      supabase.from("meal_requests").select(REQUEST_COLS).eq("requested_by", me.id).order("created_at"),
       editor ? pairsForPlan(RECIPE_COLS) : null,
     ]);
     if (p.error || r.error) return setError((p.error ?? r.error)!.message);
@@ -110,7 +114,7 @@ function Planner({ me }: { me: Profile }) {
     setPlan(byDay);
     setRequests((r.data ?? []) as unknown as RequestRow[]);
     if (s) setPairs(s);
-  }, [week, editor]);
+  }, [week, editor, me.id]);
   useLive(["meal_plan", "meal_requests"], `plan-${week}`, load);
 
   const say = (msg: string) => {
@@ -175,26 +179,21 @@ function Planner({ me }: { me: Profile }) {
   async function dropRequest(req: RequestRow) {
     if (check(await supabase.from("meal_requests").delete().eq("id", req.id), "remove that request")) await load();
   }
-  async function placeRequest(req: RequestRow, day: string) {
-    if (!req.recipes && !req.country) return;
-    setPlacing(null);
-    let dish: Dish;
-    if (req.country) {
-      const night = `🌍 ${nightName(req.country)}`;
-      dish = req.recipes
-        ? { recipe: { ...req.recipes, title: `${night}: ${req.recipes.title}` }, country: req.country }
-        : { title: req.dish ? `${night}: ${req.dish}` : night, country: req.country };
-    } else dish = { recipe: req.recipes! };
-    if (!check(await planMeal(me, day, dish), "plan that")) return;
-    await supabase.from("meal_requests").delete().eq("id", req.id);
-    say(`${req.country ? nightName(req.country) : req.recipes!.title} is on ${dayLabel(day, "long")}. ${req.requester_name || "They"} will be pleased!`);
-    await load();
-  }
   async function request(recipe: PickRecipe) {
     const res = await supabase.from("meal_requests").insert({ recipe_id: recipe.id, requested_by: me.id, household_id: me.household_id });
     if (res.error?.code === "23505") return say(`You've already asked for ${recipe.title}.`);
     if (check(res, "send that request")) {
       say(`Asked for ${recipe.title}!`);
+      await load();
+    }
+  }
+  /** A typed dish that isn't in the book. */
+  async function requestTyped(dish: string, note: string) {
+    const name = dish.replace(/\s+/g, " ").trim();
+    const res = await supabase.from("meal_requests").insert({ dish: name, note: note.trim() || null, requested_by: me.id, household_id: me.household_id });
+    if (res.error?.code === "23505") return say(`You've already asked for ${name}.`);
+    if (check(res, "send that request")) {
+      say(editor ? `${name} is on the requests and the wish list.` : `Asked for ${name}! A grown-up will see it.`);
       await load();
     }
   }
@@ -212,7 +211,7 @@ function Planner({ me }: { me: Profile }) {
   const goWeek = (n: number) => setParams({ week: addDays(week, 7 * n) }, { replace: true });
 
   const recipesPlanned = plan ? days.flatMap((d) => plan[d] ?? []).filter((r) => r.recipes).length : 0;
-  const mine = requests.filter((r) => r.requested_by === me.id);
+  const mine = requests;
 
   return (
     <>
@@ -261,9 +260,7 @@ function Planner({ me }: { me: Profile }) {
             <button type="button" className="btn-ghost h-12" disabled={!busy.settings} onClick={() => setBusySheet(true)}>⚽ Busy nights</button>
           )}
           {isOwner(me) && <button type="button" className="btn-ghost h-12" onClick={() => setCalendar(true)}>📅 Calendar link</button>}
-          {!editor && (
-            <button type="button" className="btn-ghost h-12 text-lg" onClick={() => setPicking({ request: true })}>🙋 Request a meal</button>
-          )}
+          <button type="button" className={`btn-ghost h-12 ${editor ? "" : "text-lg"}`} onClick={() => setPicking({ request: true })}>🙋 Request a dinner</button>
         </div>
 
         {error && <p role="alert" className="mt-4 rounded-lg bg-accent/10 p-3 text-accent">Couldn't load the plan: {error}</p>}
@@ -273,40 +270,24 @@ function Planner({ me }: { me: Profile }) {
           <ReminderPhone hideWhenOn intro="🍲 You're on the slow-cooker reminder list." />
         )}
 
-        {/* Kids' requests */}
-        {editor && requests.length > 0 && (
-          <Card title={`Requests from the kids (${requests.length})`} className="border-[#2F7D4F]/40 bg-[#E3F2E7]/60">
-            <ul className="divide-y divide-rule/70">
-              {requests.map((req) => (
-                <li key={req.id} className="flex flex-wrap items-center gap-2 py-2">
-                  <p className="w-full min-w-0 text-lg sm:w-auto sm:flex-1">
-                    <span aria-hidden>🙋 </span>
-                    <strong>{req.requester_name || "Someone"}</strong> asked for{" "}
-                    {req.recipes && !req.country ? (
-                      <Link to={`/book/${req.recipe_id}`} className="font-semibold text-accent underline underline-offset-2">{req.recipes.title}</Link>
-                    ) : (
-                      <strong>{requestText(req)}</strong>
-                    )}
-                  </p>
-                  <button type="button" className="btn-primary h-12" disabled={!req.recipes && !req.country} onClick={() => setPlacing(req)}>Plan it</button>
-                  <button type="button" className="btn-ghost h-12" onClick={() => void dropRequest(req)}>No thanks</button>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
+        {editor && <Requests me={me} days={days} say={say} onPlanned={() => void load()} />}
         {!editor && mine.length > 0 && (
           <Card title="You asked for" className="border-[#2F7D4F]/40 bg-[#E3F2E7]/60">
             <ul className="divide-y divide-rule/70">
               {mine.map((req) => (
                 <li key={req.id} className="flex items-center gap-2 py-2">
-                  <p className="min-w-0 flex-1 text-lg font-semibold first-letter:uppercase">{requestText(req)}</p>
+                  <div className="min-w-0 flex-1 text-lg">
+                    <p className="break-words"><span className="font-semibold">{isTyped(req) ? req.dish : requestText(req).replace(/^./, (c) => c.toUpperCase())}</span>{isTyped(req) && <span className="text-ink-soft"> (not in the book yet)</span>}</p>
+                    {req.note && <p className="text-base break-words text-ink-soft">“{req.note}”</p>}
+                  </div>
                   <button type="button" className="btn-ghost h-12" onClick={() => void dropRequest(req)}>Take back</button>
                 </li>
               ))}
             </ul>
           </Card>
         )}
+
+        {editor && <WishList />}
 
         {!plan && !error && <p className="mt-6 text-center text-ink-soft" role="status">Loading the week…</p>}
         {plan && (
@@ -380,7 +361,7 @@ function Planner({ me }: { me: Profile }) {
 
         {picking && (
           <PlanPicker
-            heading={"day" in picking ? (picking.replace ? `Instead of ${picking.replace.title}` : `Dinner on ${dayLabel(picking.day)}`) : "Ask for a meal"}
+            heading={"day" in picking ? (picking.replace ? `Instead of ${picking.replace.title}` : `Dinner on ${dayLabel(picking.day)}`) : "Request a dinner"}
             mode={"day" in picking ? "plan" : "request"}
             busy={"day" in picking && busy.isBusy(picking.day)}
             onRecipe={(r) => {
@@ -392,17 +373,12 @@ function Planner({ me }: { me: Profile }) {
               setPicking(null);
               if ("day" in picking) void put(picking.day, { title }, picking.replace);
             }}
+            onAsk={(dish, note) => {
+              setPicking(null);
+              void requestTyped(dish, note);
+            }}
             onSpin={() => "day" in picking && navigate(`/spin?for=${picking.day}${picking.replace ? `&replace=${picking.replace.id}` : ""}`)}
             onClose={() => setPicking(null)}
-          />
-        )}
-        {placing && (
-          <DayChooser
-            heading={`Which day for ${placing.country ? `the ${nightName(placing.country)}` : (placing.recipes?.title ?? "it")}?`}
-            days={days}
-            plan={plan ?? {}}
-            onPick={(day) => void placeRequest(placing, day)}
-            onClose={() => setPlacing(null)}
           />
         )}
         {calendar && <CalendarLink onClose={() => setCalendar(false)} />}
@@ -655,13 +631,15 @@ function startBy(dinner: string, cookMin: number): string {
 
 let recipeCache: PickRecipe[] | null = null;
 
-function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onSpin, onClose }: {
+function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onAsk, onSpin, onClose }: {
   heading: string;
   mode: "plan" | "request";
   /** A ⚽ busy night: ⚡ Quick and 🍲 Slow cooker recipes first */
   busy?: boolean;
   onRecipe: (r: PickRecipe) => void;
   onText: (title: string) => void;
+  /** Ask mode: a typed dish that isn't in the book, with a note */
+  onAsk: (dish: string, note: string) => void;
   onSpin: () => void;
   onClose: () => void;
 }) {
@@ -673,6 +651,8 @@ function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onSpin, onC
   const [weeknight, setWeeknight] = useState<WeeknightTag | null>(null);
   const searchId = useId();
   const typedId = useId();
+  const noteId = useId();
+  const [note, setNote] = useState("");
 
   useEffect(() => {
     supabase
@@ -702,8 +682,14 @@ function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onSpin, onC
 
   function submitTyped(e: FormEvent) {
     e.preventDefault();
-    if (typed.trim()) onText(typed);
+    if (typed.trim()) (mode === "plan" ? onText(typed) : onAsk(typed, note));
   }
+  /** Asking for something that's in the book after all? Offer that recipe. */
+  const inBook = useMemo(() => {
+    const words = typed.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)?.map((w) => w.replace(/s$/, "")) ?? [];
+    if (mode !== "request" || !words.length) return [];
+    return (recipes ?? []).filter((r) => words.every((w) => r.title.toLowerCase().includes(w))).slice(0, 3);
+  }, [typed, recipes, mode]);
 
   const tabBtn = (key: typeof tab, label: string) => (
     <button type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
@@ -723,7 +709,35 @@ function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onSpin, onC
           {tabBtn("type", "✏️ Type a meal")}
         </div>
       )}
-      {tab === "recipe" ? (
+      {mode === "request" && (
+        <div className="flex shrink-0 gap-2 border-b border-rule px-3 py-3" role="tablist" aria-label="How to choose">
+          {tabBtn("recipe", "📖 From the book")}
+          {tabBtn("type", "✏️ Something not in the book")}
+        </div>
+      )}
+      {tab === "type" && mode === "request" ? (
+        <form onSubmit={submitTyped} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <div>
+            <label htmlFor={typedId} className="label text-lg">What would you like?</label>
+            <input id={typedId} className="field h-14 text-xl" maxLength={80} placeholder="e.g. Tacos! or Grandma's lasagna" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" enterKeyHint="done" />
+          </div>
+          {inBook.length > 0 && (
+            <div className="rounded-xl bg-[#E3F2E7]/70 p-3">
+              <p className="font-semibold">Is it one of these? They're in the book already:</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {inBook.map((r) => (
+                  <button key={r.id} type="button" onClick={() => onRecipe(r)} className="tap min-h-12 rounded-3xl border-2 border-[#2F7D4F]/50 bg-white px-4 py-2 text-left text-lg leading-tight font-semibold hover:bg-[#D8F3DC]">{r.title}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div>
+            <label htmlFor={noteId} className="label text-lg">A note (if you like)</label>
+            <textarea id={noteId} rows={2} maxLength={200} className="field text-lg leading-snug" placeholder="e.g. the crunchy kind, like at Maya's house" value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
+          <button type="submit" className="btn-primary h-16 w-full text-xl" disabled={!typed.trim()}>🙋 Ask for it!</button>
+        </form>
+      ) : tab === "recipe" ? (
         <>
           <div className="shrink-0 px-4 pt-3">
             <label htmlFor={searchId} className="sr-only">Search recipes</label>

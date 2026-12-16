@@ -154,7 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider value={{ loading, session, profile, reconnecting, refreshProfile: check }}>
       {children}
       {reconnecting && (
-        <div role="status" className="pointer-events-none fixed inset-x-0 top-[max(0.5rem,env(safe-area-inset-top))] z-[60] flex justify-center px-3 print:hidden">
+        <div role="status" className="reconnecting pointer-events-none fixed inset-x-0 top-[max(0.5rem,env(safe-area-inset-top))] z-[60] flex justify-center px-3 print:hidden">
           <p className="flex items-center gap-2.5 rounded-full bg-ink px-4 py-2 font-semibold text-paper shadow-lg">
             <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-paper border-t-transparent motion-reduce:animate-none" />
             Reconnecting…

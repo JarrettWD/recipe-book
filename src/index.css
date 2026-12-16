@@ -2,6 +2,8 @@
 
 /* Short screens (under 600px tall, e.g. a phone held sideways). "not min-height" so 599.2px counts too. */
 @custom-variant short (@media not all and (min-height: 600px));
+/* The welcome screen's two panels: sideways phones and tablets, and laptops */
+@custom-variant kitchen-wide (@media (min-width: 640px) and (orientation: landscape));
 
 @theme {
   --color-paper: #FBF6EC;
@@ -122,6 +124,24 @@
 .moose-wave { transform-box: view-box; transform-origin: 204px 128px; animation: moose-wave 0.4s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) {
   .moose-dance, .moose-wave { animation: none; }
+}
+/* The welcome screen says "No internet" itself, so the "Reconnecting" bubble needn't cover the greeting */
+body:has(.kitchen-offline) .reconnecting { display: none; }
+/* Welcome screen: Chef Moose waves hello (a few times, then holds his paw up) */
+@keyframes moose-hello { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-9deg); } 75% { transform: rotate(14deg); } }
+.moose-hello { transform-box: view-box; transform-origin: 204px 128px; animation: moose-hello 0.7s ease-in-out 5; }
+/* "Open the book": the kitchen fades under the cover, and the cover swings open from its left edge (OPEN_MS) */
+@keyframes kitchen-fade { to { opacity: 0; } }
+.kitchen-fade { animation: kitchen-fade 0.18s linear both; pointer-events: none; }
+@keyframes kitchen-cover {
+  0% { opacity: 0; transform: rotateY(0deg); }
+  18%, 25% { opacity: 1; transform: rotateY(0deg); }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: rotateY(-105deg); }
+}
+.kitchen-cover { transform-origin: left center; will-change: transform; animation: kitchen-cover 0.85s ease-in both; }
+@media (prefers-reduced-motion: reduce) {
+  .moose-hello, .kitchen-fade, .kitchen-cover { animation: none; }
 }
 /* Chef Moose strikes a pose on the fanfare's final chord: both arms up, a little hop, stars */
 @keyframes moose-pose {

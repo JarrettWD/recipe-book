@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import { forgetPhone } from "../features/cook/push";
+import { forgetKitchen } from "../features/kitchen/visit";
 
 let leaving = false;
 
@@ -7,6 +8,7 @@ let leaving = false;
 export async function signOut(): Promise<void> {
   if (leaving) return;
   leaving = true;
+  forgetKitchen();
   try {
     await forgetPhone().catch((e) => console.warn("Couldn't forget this phone:", e));
     await supabase.auth.signOut({ scope: "local" });

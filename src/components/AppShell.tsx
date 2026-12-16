@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { canEdit, isOwner, isViewer, useAuth } from "../lib/auth";
 import { signOut } from "../lib/signOut";
 import { keepPhoneSaved } from "../features/cook/push";
@@ -8,9 +8,78 @@ import { NotLinked } from "../features/auth/NotLinked";
 import { ChangePassword } from "../features/auth/ChangePassword";
 import { WheelIcon } from "./WheelIcon";
 import { SearchButton } from "../features/search/Search";
+import { Kitchen, openingMs } from "../features/kitchen/Kitchen";
+import { forgetKitchen, kitchenDue, markVisit, savedKitchen } from "../features/kitchen/visit";
 import { TasteNudge } from "../features/tastes/TasteNudge";
 
+/** The app, with the welcome screen in front of it when it's first opened (features/kitchen). */
 export function AppShell() {
+  const { loading, session, profile } = useAuth();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  // Before the book answers, the person saved on this device is greeted straight away.
+  const [saved] = useState(() => savedKitchen()?.who ?? null);
+  const who = profile ? (profile.must_change_password ? null : profile) : loading && (!session || session.user.id === saved?.id) ? saved : null;
+  const id = who?.id;
+  const [state, setState] = useState<{ for: string; show: "open" | "opening" | "closed" } | null>(null);
+  const show = !id ? "closed" : state?.for === id ? state.show : kitchenDue(id, pathname) ? "open" : "closed";
+  useEffect(() => {
+    if (!id) return;
+    // Decided once per person and visit.
+    setState((cur) => (cur?.for === id ? cur : { for: id, show }));
+    markVisit(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  // Signed out: the next person to sign in starts at the beginning, with their own hello. (Not for someone who
+  // opened a link while signed out: they still get that page.)
+  const wasIn = useRef(false);
+  useEffect(() => {
+    if (session) wasIn.current = true;
+    if (loading || session) return;
+    forgetKitchen();
+    setState(null);
+    if (wasIn.current) void navigate("/book", { replace: true });
+    wasIn.current = false;
+  }, [loading, session, navigate]);
+  // The phone's Back button, with the kitchen opened from the menu: close it.
+  useEffect(() => {
+    const back = () => setState((cur) => cur && { ...cur, show: "closed" });
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
+
+  const set = (next: "open" | "opening" | "closed") => id && setState({ for: id, show: next });
+  // Off to another page: the kitchen stays until that page is the current one. (Closing any sooner shows the page
+  // underneath, and the app's start page would jump in with its own "go to the book".)
+  const [goingTo, setGoingTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (goingTo !== pathname) return;
+    setGoingTo(null);
+    setState((cur) => cur && { ...cur, show: "closed" });
+  }, [goingTo, pathname]);
+  function go(to: string) {
+    setGoingTo(to.split("?")[0]);
+    void navigate(to);
+  }
+  async function openBook() {
+    if (!/^\/book(\/|$)/.test(pathname)) await navigate("/book", { replace: pathname === "/" });
+    const ms = openingMs();
+    if (!ms || !profile) return set("closed");
+    set("opening");
+    window.setTimeout(() => setState((cur) => (cur?.show === "opening" ? { ...cur, show: "closed" } : cur)), ms);
+  }
+
+  return (
+    <>
+      {show !== "open" && <Shell onKitchen={() => set("open")} />}
+      {who && show !== "closed" && (
+        <Kitchen key={who.id} who={who} me={profile} opening={show === "opening"} onOpenBook={() => void openBook()} go={go} />
+      )}
+    </>
+  );
+}
+
+function Shell({ onKitchen }: { onKitchen: () => void }) {
   const { loading, session, profile } = useAuth();
   const location = useLocation();
   const inCookMode = location.pathname.startsWith("/cook/");
@@ -28,7 +97,7 @@ export function AppShell() {
   // Signed in with a temporary password: choose your own first.
   if (profile.must_change_password) return <ChangePassword />;
   if (inCookMode) return <Outlet />;
-  // Phones: owners and editors have the most menu items, so Tastes, People and Sign out go in "More" to fit.
+  // Phones: the kitchen and Sign out go in "More", with Tastes and People for owners and editors (they have the most).
   const owner = isOwner(profile);
   const more = canEdit(profile);
 
@@ -47,14 +116,17 @@ export function AppShell() {
     <div className="flex h-svh flex-col short:h-auto short:min-h-svh print:block print:h-auto">
       <header data-sheet-below className="z-30 shrink-0 border-b border-rule bg-paper pt-[env(safe-area-inset-top)] print:hidden">
         <div className="mx-auto flex max-w-7xl items-center gap-2 px-3 py-1.5">
-          <h1 className="mr-auto truncate font-display text-lg font-semibold text-accent xl:text-2xl">
-            {/* Phones: no title, so the menu fits. Tablets: a small cookbook mark. */}
-            <span className="sr-only lg:hidden">Family Recipe Book</span>
-            <svg aria-hidden viewBox="0 0 24 24" className="hidden size-7 md:block lg:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          <h1 className="mr-auto min-w-0 font-display text-lg font-semibold text-accent xl:text-2xl">
+            <span className="sr-only sm:hidden">Family Recipe Book</span>
+            {/* Back to the welcome screen. Phones: it's in "More", so the menu fits. Tablets: a small cookbook mark. */}
+            <button type="button" onClick={onKitchen} title="Chef Moose's Kitchen" aria-label="Family Recipe Book: back to Chef Moose's Kitchen"
+              className="tap hidden max-w-full items-center rounded-lg hover:bg-paper-deep max-lg:justify-center sm:inline-flex">
+            <svg aria-hidden viewBox="0 0 24 24" className="size-7 lg:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
               <path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5v-15Z" />
               <path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M9 7.5h6M9 10.5h4" />
             </svg>
-            <span className="hidden lg:inline">Family Recipe Book</span>
+            <span className="hidden truncate lg:inline">Family Recipe Book</span>
+            </button>
           </h1>
           <nav className="flex items-center gap-0.5 sm:gap-1">
             <SearchButton />
@@ -66,7 +138,7 @@ export function AppShell() {
             </NavLink>
             {!isViewer(profile) && (
               // The plan and its shopping list share one menu item.
-              <NavLink to="/plan" className={() => tab({ isActive: /^\/(plan|list)\b/.test(location.pathname) })} aria-label="This week" title="This week: meal plan and shopping list">
+              <NavLink to="/plan" className={() => tab({ isActive: /^\/(plan|list|requests)\b/.test(location.pathname) })} aria-label="This week" title="This week: meal plan and shopping list">
                 <svg aria-hidden viewBox="0 0 24 24" className="size-6 md:hidden" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
                   <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
                   <path d="M3.5 9.5h17M8 3v4M16 3v4M7.5 13h2M11 13h2M14.5 13h2M7.5 16.5h2M11 16.5h2" />
@@ -115,7 +187,7 @@ export function AppShell() {
             )}
             <button
               type="button"
-              className={`tap grid place-items-center rounded-lg px-2 whitespace-nowrap text-ink-soft hover:bg-paper-deep sm:px-3 ${more ? "max-sm:hidden" : ""}`}
+              className="tap grid place-items-center rounded-lg px-2 whitespace-nowrap text-ink-soft hover:bg-paper-deep max-sm:hidden sm:px-3"
               onClick={() => void signOut()}
               aria-label="Sign out"
               title="Sign out"
@@ -126,7 +198,7 @@ export function AppShell() {
               </svg>
               <span className="hidden xl:inline">Sign out</span>
             </button>
-            {more && <MoreMenu owner={owner} />}
+            <MoreMenu owner={owner} tastes={more} onKitchen={onKitchen} />
           </nav>
         </div>
       </header>
@@ -138,8 +210,8 @@ export function AppShell() {
   );
 }
 
-/** Phones, owner and editor: "More" holds Tastes, People (owner) and Sign out, as big rows in a small drop-down. */
-function MoreMenu({ owner }: { owner: boolean }) {
+/** Phones: "More" holds Chef Moose's Kitchen, Tastes (owner, editor), People (owner) and Sign out, as big rows. */
+function MoreMenu({ owner, tastes, onKitchen }: { owner: boolean; tastes: boolean; onKitchen: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -156,7 +228,7 @@ function MoreMenu({ owner }: { owner: boolean }) {
     };
   }, [open]);
   const onPeople = location.pathname.startsWith("/people");
-  const onTastes = location.pathname.startsWith("/tastes");
+  const onTastes = tastes && location.pathname.startsWith("/tastes");
   const row = "tap flex min-h-14 w-full items-center gap-3 px-4 text-left text-lg font-semibold hover:bg-paper-deep";
   return (
     <div ref={box} className="relative sm:hidden">
@@ -167,10 +239,15 @@ function MoreMenu({ owner }: { owner: boolean }) {
         </svg>
       </button>
       {open && (
-        <div role="menu" className="absolute top-full right-0 z-40 mt-1 w-56 overflow-hidden rounded-2xl border border-rule bg-paper py-1 shadow-xl">
-          <NavLink to="/tastes" role="menuitem" className={`${row} ${onTastes ? "text-accent" : "text-ink"}`}>
-            <span aria-hidden className="text-xl">😋</span> Tastes
-          </NavLink>
+        <div role="menu" className="absolute top-full right-0 z-40 mt-1 w-72 overflow-hidden rounded-2xl border border-rule bg-paper py-1 shadow-xl">
+          <button type="button" role="menuitem" className={`${row} text-ink`} onClick={() => { setOpen(false); onKitchen(); }}>
+            <span aria-hidden className="text-xl">🫎</span> Chef Moose's Kitchen
+          </button>
+          {tastes && (
+            <NavLink to="/tastes" role="menuitem" className={`${row} ${onTastes ? "text-accent" : "text-ink"}`}>
+              <span aria-hidden className="text-xl">😋</span> Tastes
+            </NavLink>
+          )}
           {owner && (
             <NavLink to="/people" role="menuitem" className={`${row} ${onPeople ? "text-accent" : "text-ink"}`}>
               <span aria-hidden className="text-xl">👥</span> People

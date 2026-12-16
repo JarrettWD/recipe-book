@@ -287,8 +287,8 @@ export function ReminderPhone({ onChange, hideWhenOn = false, intro }: {
       {intro && !on && <p className="mb-2 text-lg font-semibold">{intro} Turn it on for this phone:</p>}
       {on ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 font-semibold">✓ Notifications are on for this phone: slow-cooker reminders and Cook mode timers.</p>
-          <button type="button" className="btn-ghost h-12" disabled={busy} onClick={() => void flip()}>Stop reminders</button>
+          <p className="min-w-0 flex-1 font-semibold">✓ Notifications are on for this phone: slow-cooker reminders, kids' requests (for Owner and Editors) and Cook mode timers.</p>
+          <button type="button" className="btn-ghost h-12" disabled={busy} onClick={() => void flip()}>Turn off (timers stay on)</button>
         </div>
       ) : (
         <button type="button" className="btn-primary h-12 w-full text-lg sm:w-auto" disabled={busy} onClick={() => void flip()}>

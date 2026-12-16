@@ -37,13 +37,15 @@ export const MoosePointer = forwardRef<SVGSVGElement, { className?: string; styl
 
 const SMALL_ANTLER = "M126 64 C110 60 96 50 90 36 L82 42 L84 28 L74 34 L72 22 L64 32 C62 46 74 66 122 74 Z";
 
-export type MooseMode = "still" | "dance" | "pose";
+export type MooseMode = "still" | "dance" | "pose" | "hello";
 
-/** The whole moose in an apron: still, dancing and waving a spoon, or striking a pose with both arms up. */
+/** The whole moose in an apron: still, dancing and waving a spoon, striking a pose with both arms up, or
+ *  waving hello with one paw up (the welcome screen; drawn closer in). */
 export function DancingMoose({ mode, className }: { mode: MooseMode; className?: string }) {
   const posed = mode === "pose";
+  const hello = mode === "hello";
   return (
-    <svg aria-hidden viewBox="0 0 300 270" className={`pointer-events-none overflow-visible ${className ?? ""}`} data-moose={mode}>
+    <svg aria-hidden viewBox={hello ? "56 8 226 260" : "0 0 300 270"} className={`pointer-events-none overflow-visible ${className ?? ""}`} data-moose={mode}>
       {posed && (
         <g className="moose-stars" fill="#FFD23F" stroke="#FFB703" strokeWidth="1.5" strokeLinejoin="round">
           {[[48, 40, 1], [258, 60, 0.8], [36, 150, 0.7], [270, 170, 0.9]].map(([x, y, s], i) => (
@@ -52,6 +54,18 @@ export function DancingMoose({ mode, className }: { mode: MooseMode; className?:
         </g>
       )}
       <g className={mode === "dance" ? "moose-dance" : posed ? "moose-pose" : undefined}>
+        {hello ? (
+          <>
+            {/* The other arm rests on his hip */}
+            <path d="M108 146 C84 156 78 180 106 190" fill="none" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" />
+            <g className="moose-hello">
+              <path d="M196 138 C220 134 246 120 254 96" fill="none" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
+              <circle cx="257" cy="82" r="15" fill="#9A6234" />
+              <circle cx="246" cy="69" r="5" fill="#9A6234" /><circle cx="258" cy="65" r="5" fill="#9A6234" /><circle cx="269" cy="70" r="5" fill="#9A6234" />
+              <ellipse cx="257" cy="84" rx="7.5" ry="6.5" fill="#C98D5E" />
+            </g>
+          </>
+        ) : (<>
         <g className={`moose-arm-l ${posed ? "moose-up" : ""}`}>
           <path d="M96 128 C78 110 66 92 70 70" fill="none" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
         </g>
@@ -60,6 +74,7 @@ export function DancingMoose({ mode, className }: { mode: MooseMode; className?:
           <path d="M240 74 L246 40" stroke="#8B8B8B" strokeWidth="6" strokeLinecap="round" />
           <ellipse cx="247" cy="34" rx="9" ry="12" fill="#B0B0B0" />
         </g>
+        </>)}
         <path d="M150 230 L126 262 M150 230 L176 262" stroke="#9A6234" strokeWidth="14" strokeLinecap="round" />
         <rect x="104" y="128" width="92" height="104" rx="38" fill="#9A6234" />
         <path d="M116 140 H184 V214 C184 226 174 234 162 234 H138 C126 234 116 226 116 214 Z" fill="#FFFFFF" />
@@ -81,7 +96,7 @@ export function DancingMoose({ mode, className }: { mode: MooseMode; className?:
         <circle cx="168" cy="38" r="14" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
         <rect x="124" y="44" width="52" height="16" rx="4" fill="#FFFFFF" stroke="#E6E6E6" strokeWidth="2" />
       </g>
-      <path d="M52 96 q6 -8 12 0 M248 112 q6 -8 12 0" fill="none" stroke="#FF4FA3" strokeWidth="3" strokeLinecap="round" />
+      {!hello && <path d="M52 96 q6 -8 12 0 M248 112 q6 -8 12 0" fill="none" stroke="#FF4FA3" strokeWidth="3" strokeLinecap="round" />}
     </svg>
   );
 }

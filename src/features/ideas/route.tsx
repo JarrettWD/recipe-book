@@ -157,7 +157,7 @@ function Ideas({ me }: { me: Profile }) {
 
   const card = (idea: Idea) => (
     <IdeaCard key={idea.url} idea={idea} editor={editor} plannedOn={planned[idea.url]}
-      onBook={() => navigate(`/import?url=${encodeURIComponent(idea.url)}`)}
+      onBook={() => navigate(`/import?url=${encodeURIComponent(idea.url)}${dish ? `&wish=${encodeURIComponent(dish)}` : ""}`)}
       onWeek={() => void openDays(idea)}
       onNo={() => void notForUs(idea)} />
   );

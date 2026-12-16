@@ -24,6 +24,7 @@ const router = createBrowserRouter([
       { path: "people", lazy: () => import("./features/people/route") },
       { path: "tastes", lazy: () => import("./features/tastes/route") },
       { path: "plan", lazy: () => import("./features/plan/route") },
+      { path: "requests", lazy: () => import("./features/plan/requestsPage") },
       { path: "list", lazy: () => import("./features/plan/list") },
       { path: "ideas", lazy: () => import("./features/ideas/route") },
       { path: "passport", lazy: () => import("./features/passport/route") },

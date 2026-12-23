@@ -14,6 +14,8 @@ export interface Ping {
   what: string | null;
   country: string | null;
   note: string | null;
+  /** The night they'd like, "2026-12-25"; empty for any night */
+  wanted_day?: string | null;
 }
 
 function countryName(code: string): string {
@@ -24,17 +26,25 @@ function countryName(code: string): string {
   }
 }
 
+/** " for Fri 25" (the date is already the family's own day, so no time zone is applied) */
+function forNight(day: string | null | undefined): string {
+  if (!day) return "";
+  const d = new Date(`${day}T00:00:00Z`);
+  return ` for ${d.toLocaleDateString("en", { weekday: "short", timeZone: "UTC" })} ${d.getUTCDate()}`;
+}
+
 /** What the notification says. */
-export function pingText(p: Pick<Ping, "requester_name" | "what" | "country" | "note">): { title: string; body: string } {
+export function pingText(p: Pick<Ping, "requester_name" | "what" | "country" | "note" | "wanted_day">): { title: string; body: string } {
   const who = p.requester_name.trim() || "Someone";
   const dish = p.what ? p.what.slice(0, 80) : null;
+  const night = forNight(p.wanted_day);
   if (p.country) {
-    const night = `${countryName(p.country)} night`;
-    const an = /^[AEIOU]/i.test(night) && !/^(Uni|Ukr|Uru|Eu)/i.test(night) ? "an" : "a";
-    return { title: `${who} asked for ${an} ${night} 🌍`, body: dish ? `With ${dish}. Tap to see it.` : "Tap to see it." };
+    const theme = `${countryName(p.country)} night`;
+    const an = /^[AEIOU]/i.test(theme) && !/^(Uni|Ukr|Uru|Eu)/i.test(theme) ? "an" : "a";
+    return { title: `${who} asked for ${an} ${theme}${night} 🌍`, body: dish ? `With ${dish}. Tap to see it.` : "Tap to see it." };
   }
   return {
-    title: `${who} asked for ${dish ?? "a dinner"} 🍲`,
+    title: `${who} asked for ${dish ?? "a dinner"}${night} 🍲`,
     body: p.note ? `“${p.note.slice(0, 200)}”` : "Tap to see it.",
   };
 }

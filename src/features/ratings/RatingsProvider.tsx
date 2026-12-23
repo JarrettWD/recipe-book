@@ -26,7 +26,8 @@ interface RatingsState {
   canSeeTastes: boolean;
   /** Kids: the recipes they've asked for ("Request this!"), and asking / taking it back. */
   requested: Set<string>;
-  toggleRequest(recipeId: string): Promise<void>;
+  /** `day`: the night they'd like, when asking (none: any night) */
+  toggleRequest(recipeId: string, day?: string | null): Promise<void>;
   save(recipeId: string, memberId: string, stars: number, comment: string | null): Promise<boolean>;
   remove(recipeId: string, memberId: string): Promise<boolean>;
 }
@@ -180,7 +181,7 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
   );
 
   const toggleRequest = useCallback<RatingsState["toggleRequest"]>(
-    async (recipeId) => {
+    async (recipeId, day = null) => {
       if (!profile) return;
       const had = requested.has(recipeId);
       const flip = (on: boolean) =>
@@ -193,7 +194,7 @@ export function RatingsProvider({ children }: { children: ReactNode }) {
       flip(!had);
       const { error } = had
         ? await supabase.from("meal_requests").delete().eq("recipe_id", recipeId).eq("requested_by", profile.id)
-        : await supabase.from("meal_requests").insert({ recipe_id: recipeId, requested_by: profile.id, household_id: profile.household_id });
+        : await supabase.from("meal_requests").insert({ recipe_id: recipeId, wanted_day: day, requested_by: profile.id, household_id: profile.household_id });
       if (error) {
         flip(had);
         showError(`Couldn't ${had ? "take back" : "send"} that request: ${error.message}`);

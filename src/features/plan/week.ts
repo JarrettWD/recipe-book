@@ -55,3 +55,15 @@ export function weekSub(monday: string): string {
   const name = weekName(monday);
   return name === weekLabel(monday) ? String(fromIso(addDays(monday, 6)).getFullYear()) : weekLabel(monday);
 }
+
+// ───────────── Requests: "Which night?" ─────────────
+
+/** How many nights can be asked for: tonight and the next 13. */
+export const REQUEST_NIGHTS = 14;
+export const requestNights = (today = iso(new Date())) => Array.from({ length: REQUEST_NIGHTS }, (_, i) => addDays(today, i));
+
+/** "Fri 26" */
+export const nightLabel = (s: string) => `${fromIso(s).toLocaleDateString(undefined, { weekday: "short" })} ${fromIso(s).getDate()}`;
+
+/** The night a request is for, or null for "Any night": none was chosen, or it has passed. */
+export const wantedNight = (day: string | null | undefined, today = iso(new Date())): string | null => (day && day >= today ? day : null);

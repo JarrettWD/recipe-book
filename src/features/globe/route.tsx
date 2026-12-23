@@ -13,7 +13,8 @@ import { chosenFanfare, fanfareTiming, playFanfare, resolveFanfare, stopFanfare 
 import type { MooseMode } from "../spin/Moose";
 import { planMeal, type Dish } from "../plan/api";
 import { DayChooser } from "../plan/Sheet";
-import { addDays, dayLabel, iso, mondayOf, fromIso } from "../plan/week";
+import { NightSheet } from "../plan/NightPicker";
+import { addDays, dayLabel, iso, mondayOf, fromIso, nightLabel } from "../plan/week";
 import { aNight, theName, countryFact, fillWedges, mooseDishes, nightName, poolOf, type BookDish, type Fact, type MooseDish, type Pool } from "./api";
 import { Flapper, GlobeWheel } from "./GlobeWheel";
 import { GameShowMoose } from "./GameShowMoose";
@@ -247,6 +248,8 @@ function Landed({ me, country, book, celebrate, onSpinAgain, onClose }: {
   const [asking, setAsking] = useState(false);
   const [mooseError, setMooseError] = useState<string | null>(null);
   const [planning, setPlanning] = useState<Dish | null>(null);
+  /** Kids: what they're asking for, while they choose the night */
+  const [requesting, setRequesting] = useState<{ what?: { recipe: BookDish } | { name: string } } | null>(null);
   const [plan, setPlan] = useState<Record<string, { title: string }[]>>({});
   const [toast, setToast] = useState<{ text: string; link?: string } | null>(null);
   const night = nightName(country.code);
@@ -302,24 +305,25 @@ function Landed({ me, country, book, celebrate, onSpinAgain, onClose }: {
   };
 
   /** Kids: ask a grown-up for the night (with the dish they liked, if any). */
-  async function request(what?: { recipe: BookDish } | { name: string }) {
+  async function request(what: { recipe: BookDish } | { name: string } | undefined, day: string | null) {
     const row = {
       country: country.code,
       recipe_id: what && "recipe" in what ? what.recipe.id : null,
       dish: what ? ("recipe" in what ? what.recipe.title : what.name).slice(0, 80) : null,
+      wanted_day: day,
       requested_by: me.id,
       household_id: me.household_id,
     };
     const { error } = await supabase.from("meal_requests").insert(row);
     if (error?.code === "23505") return setToast({ text: `You've already asked for ${aNight(country.code)}!` });
     if (error) return setToast({ text: `Couldn't send that: ${error.message}` });
-    setToast({ text: `🙋 Asked for ${aNight(country.code)}! A grown-up will see it on This week.` });
+    setToast({ text: `🙋 Asked for ${aNight(country.code)}${day ? ` for ${nightLabel(day)}` : ""}! A grown-up will see it on This week.` });
   }
 
   const doButtons = (what?: { recipe: BookDish } | { name: string }, small = false) => {
     const size = small ? "h-12 px-4 text-base" : "h-14 px-5 text-lg";
     if (editor) return <button type="button" className={`btn-primary ${size}`} onClick={() => void startPlan(nightDish(what))}>📅 Plan {what ? "it" : aNight(country.code)}</button>;
-    if (kid) return <button type="button" className={`btn-primary ${size}`} onClick={() => void request(what)}>🙋 Request {what ? "this!" : `${aNight(country.code)}!`}</button>;
+    if (kid) return <button type="button" className={`btn-primary ${size}`} onClick={() => setRequesting({ what })}>🙋 Request {what ? "this!" : `${aNight(country.code)}!`}</button>;
     return null;
   };
 
@@ -443,6 +447,17 @@ function Landed({ me, country, book, celebrate, onSpinAgain, onClose }: {
         )}
       </div>
 
+      {requesting && (
+        <NightSheet
+          heading={`🌍 ${night}${requesting.what ? `: ${"recipe" in requesting.what ? requesting.what.recipe.title : requesting.what.name}` : ""}`}
+          action="🙋 Ask for it!"
+          onDone={(day) => {
+            setRequesting(null);
+            void request(requesting.what, day);
+          }}
+          onClose={() => setRequesting(null)}
+        />
+      )}
       {planning && (
         <DayChooser
           heading={`Which day for the ${night}?`}

@@ -8,7 +8,8 @@ import { RatingsProvider } from "../ratings/RatingsProvider";
 import { AllergyGaps, AllergyWarning, useVerdicts, WhoLikes } from "../tastes/TasteBits";
 import { buildList } from "./shopping";
 import { changeDish, planMeal, useLive, type Dish, type PlanRecipe } from "./api";
-import { addDays, dayLabel, fromIso, iso, weekDays, weekFrom, weekLabel, weekName, weekSub } from "./week";
+import { addDays, dayLabel, fromIso, iso, nightLabel, wantedNight, weekDays, weekFrom, weekLabel, weekName, weekSub } from "./week";
+import { NightChips, NightSheet } from "./NightPicker";
 import { Sheet } from "./Sheet";
 import { LeftoversSheet, type LeftoverOf } from "../moose/Leftovers";
 import { countryByCode, flagOf } from "../passport/countries";
@@ -27,6 +28,7 @@ import { BusySheet, niceTime, ReminderPhone, useBusyNights } from "./busy";
  *   serves, reorder or remove them, make the shopping list, and plan or turn down the kids' requests.
  * - Owner: the private calendar link (Google Calendar). Everyone here: Print (a plain Mon–Sun table).
  * - Kid: sees the plan, asks for recipes ("Request this!") and takes their requests back.
+ * - A request can say which night (NightPicker.tsx). Kids can change it until the request is planned.
  * - Kids, Owner and Editors can also ask for a dish that isn't in the book, by typing it. Those show "(not in the
  *   book yet)" and stay on the "Not in the book yet" wish list (WishList.tsx) until there's a recipe for them.
  * - Owner/Editor: "Add sides?" under a planned recipe offers what's linked in its "Goes well with" (one tap).
@@ -80,6 +82,8 @@ function Planner({ me }: { me: Profile }) {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [picking, setPicking] = useState<{ day: string; replace?: PlanRow } | { request: true } | null>(null);
+  /** Asking for a recipe, or changing a waiting request: "Which night?" */
+  const [night, setNight] = useState<{ recipe: PickRecipe } | { change: RequestRow } | null>(null);
   const [quiz, setQuiz] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
   const [calendar, setCalendar] = useState(false);
@@ -179,21 +183,27 @@ function Planner({ me }: { me: Profile }) {
   async function dropRequest(req: RequestRow) {
     if (check(await supabase.from("meal_requests").delete().eq("id", req.id), "remove that request")) await load();
   }
-  async function request(recipe: PickRecipe) {
-    const res = await supabase.from("meal_requests").insert({ recipe_id: recipe.id, requested_by: me.id, household_id: me.household_id });
+  async function request(recipe: PickRecipe, day: string | null) {
+    const res = await supabase.from("meal_requests").insert({ recipe_id: recipe.id, wanted_day: day, requested_by: me.id, household_id: me.household_id });
     if (res.error?.code === "23505") return say(`You've already asked for ${recipe.title}.`);
     if (check(res, "send that request")) {
-      say(`Asked for ${recipe.title}!`);
+      say(`Asked for ${recipe.title}${day ? ` for ${nightLabel(day)}` : ""}!`);
       await load();
     }
   }
+  async function changeNight(req: RequestRow, day: string | null) {
+    const res = await supabase.rpc("set_request_day", { p_request: req.id, p_day: day });
+    if (!check(res, "change the night")) return;
+    say(res.data ? (day ? `Changed to ${nightLabel(day)}.` : "Changed to any night.") : "That one isn't waiting any more, so its night can't change.");
+    await load();
+  }
   /** A typed dish that isn't in the book. */
-  async function requestTyped(dish: string, note: string) {
+  async function requestTyped(dish: string, note: string, day: string | null) {
     const name = dish.replace(/\s+/g, " ").trim();
-    const res = await supabase.from("meal_requests").insert({ dish: name, note: note.trim() || null, requested_by: me.id, household_id: me.household_id });
+    const res = await supabase.from("meal_requests").insert({ dish: name, note: note.trim() || null, wanted_day: day, requested_by: me.id, household_id: me.household_id });
     if (res.error?.code === "23505") return say(`You've already asked for ${name}.`);
     if (check(res, "send that request")) {
-      say(editor ? `${name} is on the requests and the wish list.` : `Asked for ${name}! A grown-up will see it.`);
+      say(editor ? `${name} is on the requests and the wish list.` : `Asked for ${name}${day ? ` for ${nightLabel(day)}` : ""}! A grown-up will see it.`);
       await load();
     }
   }
@@ -275,12 +285,16 @@ function Planner({ me }: { me: Profile }) {
           <Card title="You asked for" className="border-[#2F7D4F]/40 bg-[#E3F2E7]/60">
             <ul className="divide-y divide-rule/70">
               {mine.map((req) => (
-                <li key={req.id} className="flex items-center gap-2 py-2">
-                  <div className="min-w-0 flex-1 text-lg">
+                <li key={req.id} className="flex flex-wrap items-center gap-2 py-3">
+                  <div className="w-full min-w-0 text-lg sm:w-auto sm:flex-1">
                     <p className="break-words"><span className="font-semibold">{isTyped(req) ? req.dish : requestText(req).replace(/^./, (c) => c.toUpperCase())}</span>{isTyped(req) && <span className="text-ink-soft"> (not in the book yet)</span>}</p>
                     {req.note && <p className="text-base break-words text-ink-soft">“{req.note}”</p>}
                   </div>
-                  <button type="button" className="btn-ghost h-12" onClick={() => void dropRequest(req)}>Take back</button>
+                  <button type="button" className="btn-ghost h-14 flex-1 bg-white text-lg whitespace-nowrap sm:flex-none" onClick={() => setNight({ change: req })}
+                    aria-label={`${wantedNight(req.wanted_day) ? `For ${dayLabel(req.wanted_day!, "long")}` : "Any night"}. Change the night`}>
+                    📅 {wantedNight(req.wanted_day) ? nightLabel(req.wanted_day!) : "Any night"} <span className="text-base text-accent underline underline-offset-2">Change</span>
+                  </button>
+                  <button type="button" className="btn-ghost h-14" onClick={() => void dropRequest(req)}>Take back</button>
                 </li>
               ))}
             </ul>
@@ -367,18 +381,31 @@ function Planner({ me }: { me: Profile }) {
             onRecipe={(r) => {
               setPicking(null);
               if ("day" in picking) void put(picking.day, { recipe: r }, picking.replace);
-              else void request(r);
+              else setNight({ recipe: r });
             }}
             onText={(title) => {
               setPicking(null);
               if ("day" in picking) void put(picking.day, { title }, picking.replace);
             }}
-            onAsk={(dish, note) => {
+            onAsk={(dish, note, day) => {
               setPicking(null);
-              void requestTyped(dish, note);
+              void requestTyped(dish, note, day);
             }}
             onSpin={() => "day" in picking && navigate(`/spin?for=${picking.day}${picking.replace ? `&replace=${picking.replace.id}` : ""}`)}
             onClose={() => setPicking(null)}
+          />
+        )}
+        {night && (
+          <NightSheet
+            heading={"recipe" in night ? night.recipe.title : requestText(night.change).replace(/^./, (c) => c.toUpperCase())}
+            start={"change" in night ? wantedNight(night.change.wanted_day) : null}
+            action={"recipe" in night ? "🙋 Ask for it!" : "Save"}
+            onDone={(day) => {
+              setNight(null);
+              if ("recipe" in night) void request(night.recipe, day);
+              else void changeNight(night.change, day);
+            }}
+            onClose={() => setNight(null)}
           />
         )}
         {calendar && <CalendarLink onClose={() => setCalendar(false)} />}
@@ -638,8 +665,8 @@ function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onAsk, onSp
   busy?: boolean;
   onRecipe: (r: PickRecipe) => void;
   onText: (title: string) => void;
-  /** Ask mode: a typed dish that isn't in the book, with a note */
-  onAsk: (dish: string, note: string) => void;
+  /** Ask mode: a typed dish that isn't in the book, with a note and the night (null: any) */
+  onAsk: (dish: string, note: string, day: string | null) => void;
   onSpin: () => void;
   onClose: () => void;
 }) {
@@ -653,6 +680,7 @@ function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onAsk, onSp
   const typedId = useId();
   const noteId = useId();
   const [note, setNote] = useState("");
+  const [day, setDay] = useState<string | null>(null);
 
   useEffect(() => {
     supabase
@@ -682,7 +710,7 @@ function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onAsk, onSp
 
   function submitTyped(e: FormEvent) {
     e.preventDefault();
-    if (typed.trim()) (mode === "plan" ? onText(typed) : onAsk(typed, note));
+    if (typed.trim()) (mode === "plan" ? onText(typed) : onAsk(typed, note, day));
   }
   /** Asking for something that's in the book after all? Offer that recipe. */
   const inBook = useMemo(() => {
@@ -734,6 +762,10 @@ function PlanPicker({ heading, mode, busy = false, onRecipe, onText, onAsk, onSp
           <div>
             <label htmlFor={noteId} className="label text-lg">A note (if you like)</label>
             <textarea id={noteId} rows={2} maxLength={200} className="field text-lg leading-snug" placeholder="e.g. the crunchy kind, like at Maya's house" value={note} onChange={(e) => setNote(e.target.value)} />
+          </div>
+          <div>
+            <p className="label text-lg">Which night?</p>
+            <NightChips value={day} onChange={setDay} />
           </div>
           <button type="submit" className="btn-primary h-16 w-full text-xl" disabled={!typed.trim()}>🙋 Ask for it!</button>
         </form>

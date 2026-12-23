@@ -4,21 +4,24 @@ import { supabase } from "../../lib/supabase";
 import type { Profile } from "../../lib/types";
 import { aNight, nightName } from "../globe/api";
 import { planMeal, useLive, type Dish, type PlanRecipe } from "./api";
-import { DayChooser } from "./Sheet";
-import { dayLabel } from "./week";
+import { DayChooser, Sheet } from "./Sheet";
+import { dayLabel, nightLabel, wantedNight } from "./week";
 import { WishLinks } from "./WishList";
 
 /*
  * Waiting requests, for Owner and Editors: who asked for what and when, with Plan it, No thanks and (for a typed
  * dish that isn't in the book) Find a recipe online and Import it. Used on This week and on the Requests page.
+ * "Plan it" starts with the night they asked for, when they chose one that hasn't passed.
  */
 
 /** A request: a recipe, a country night from Spin the globe (maybe with a dish they liked), or a typed dish. */
 export type RequestRow = {
   id: string; recipe_id: string | null; country: string | null; dish: string | null; note: string | null;
+  /** The night they'd like ("2026-12-26"); null for any night. Read it with wantedNight(): it may have passed. */
+  wanted_day: string | null;
   requested_by: string; requester_name: string; created_at: string; recipes: PlanRecipe | null;
 };
-export const REQUEST_COLS = "id, recipe_id, country, dish, note, requested_by, requester_name, created_at, recipes(id, title, servings, ingredients, weeknight_tags, cook_min, total_min)";
+export const REQUEST_COLS = "id, recipe_id, country, dish, note, wanted_day, requested_by, requester_name, created_at, recipes(id, title, servings, ingredients, weeknight_tags, cook_min, total_min)";
 
 /** Typed: a dish that isn't in the book. */
 export const isTyped = (req: RequestRow) => !req.recipe_id && !req.country && !!req.dish;
@@ -48,7 +51,8 @@ export function Requests({ me, days, page = false, say, onPlanned }: {
 }) {
   const [requests, setRequests] = useState<RequestRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [placing, setPlacing] = useState<{ req: RequestRow; plan: Record<string, { title: string }[]> } | null>(null);
+  /** Being planned: `night` is the night they asked for, until another day is wanted */
+  const [placing, setPlacing] = useState<{ req: RequestRow; days: string[]; plan: Record<string, { title: string }[]>; night: string | null } | null>(null);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("meal_requests").select(REQUEST_COLS).order("created_at");
@@ -64,10 +68,14 @@ export function Requests({ me, days, page = false, say, onPlanned }: {
     await load();
   }
   async function choose(req: RequestRow) {
-    const { data } = await supabase.from("meal_plan").select("day, title").eq("slot", "dinner").gte("day", days[0]).lte("day", days[days.length - 1]).order("position");
+    const night = wantedNight(req.wanted_day);
+    // The night they asked for may be outside the days shown here (another week).
+    const offer = night && !days.includes(night) ? [...days, night].sort() : days;
+    const { data, error } = await supabase.from("meal_plan").select("day, title").eq("slot", "dinner").in("day", offer).order("position");
+    if (error) return say(`Couldn't look at the plan: ${error.message}`);
     const plan: Record<string, { title: string }[]> = {};
     for (const r of (data ?? []) as { day: string; title: string }[]) (plan[r.day] ??= []).push(r);
-    setPlacing({ req, plan });
+    setPlacing({ req, days: offer, plan, night });
   }
   async function place(req: RequestRow, day: string) {
     setPlacing(null);
@@ -96,6 +104,7 @@ export function Requests({ me, days, page = false, say, onPlanned }: {
           <ul className="divide-y divide-rule/70">
             {requests.map((req) => {
               const typed = isTyped(req);
+              const night = wantedNight(req.wanted_day);
               return (
                 <li key={req.id} className="flex flex-wrap items-center gap-2 py-3">
                   <div className={`w-full min-w-0 break-words ${typed ? "" : "sm:w-auto sm:flex-1"}`}>
@@ -107,10 +116,11 @@ export function Requests({ me, days, page = false, say, onPlanned }: {
                       ) : (
                         <strong>{requestText(req)}</strong>
                       )}
+                      {night && <> for <strong className="whitespace-nowrap">{nightLabel(night)}</strong></>}
                       {typed && <span className="text-ink-soft"> (not in the book yet)</span>}
                     </p>
                     {req.note && <p>“{req.note}”</p>}
-                    <p className="text-base text-ink-soft">{asked(req.created_at)}</p>
+                    <p className="text-base text-ink-soft">{night ? "" : "Any night · "}{asked(req.created_at)}</p>
                   </div>
                   <button type="button" className={`btn-primary min-h-12 ${typed ? BIG : "max-sm:flex-1"}`} disabled={!req.recipes && !req.country && !typed} onClick={() => void choose(req)}>Plan it</button>
                   <button type="button" className={`btn-ghost min-h-12 ${typed ? BIG : "max-sm:flex-1"}`} onClick={() => void drop(req)}>No thanks</button>
@@ -123,10 +133,43 @@ export function Requests({ me, days, page = false, say, onPlanned }: {
       ) : (
         page && <p className="mt-4 rounded-2xl border-2 border-dashed border-rule p-6 text-center text-lg text-ink-soft">No requests just now. All caught up!</p>
       )}
-      {placing && (
-        <DayChooser heading={`Which day for ${placing.req.country ? `the ${shortName(placing.req)}` : shortName(placing.req)}?`} days={days} plan={placing.plan}
+      {placing?.night && (
+        <WantedNight req={placing.req} night={placing.night} planned={placing.plan[placing.night] ?? []}
+          onPlan={() => void place(placing.req, placing.night!)} onOther={() => setPlacing({ ...placing, night: null })} onClose={() => setPlacing(null)} />
+      )}
+      {placing && !placing.night && (
+        <DayChooser heading={`Which day for ${placing.req.country ? `the ${shortName(placing.req)}` : shortName(placing.req)}?`} days={placing.days} plan={placing.plan}
+          wanted={wantedNight(placing.req.wanted_day)}
           onPick={(day) => void place(placing.req, day)} onClose={() => setPlacing(null)} />
       )}
     </>
+  );
+}
+
+/** "Plan it" for a request with a night: that night, ready to go, or another day. */
+function WantedNight({ req, night, planned, onPlan, onOther, onClose }: {
+  req: RequestRow;
+  night: string;
+  planned: { title: string }[];
+  onPlan: () => void;
+  onOther: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet heading={`${shortName(req)} for ${nightLabel(night)}?`} onClose={onClose} fit>
+      <div className="min-h-0 space-y-3 overflow-y-auto px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <p className="text-lg">
+          {req.requester_name || "Someone"} asked for <strong>{shortName(req)}</strong> on <strong>{dayLabel(night, "long")}</strong>.{" "}
+          {!planned.length && "Nothing is planned that night yet."}
+        </p>
+        {planned.length > 0 && (
+          <p className="rounded-xl bg-[#FDF3DC] p-3 text-lg text-[#7A4E08]">That night already has <strong>{planned.map((d) => d.title).join(" + ")}</strong>.</p>
+        )}
+        <button type="button" onClick={onPlan} className="btn-primary min-h-16 w-full text-xl">
+          {planned.length ? "Add as another dish" : `Plan it for ${nightLabel(night)}`}
+        </button>
+        <button type="button" onClick={onOther} className="btn-ghost min-h-16 w-full text-xl">Pick another day</button>
+      </div>
+    </Sheet>
   );
 }

@@ -11,7 +11,7 @@ import { EditLink } from "./EditLink";
 import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
-import { DividerHero, DividerList } from "./Divider";
+import { ContentsLine, ContentsTitle } from "./Contents";
 import { WeeknightBadges } from "../../components/Weeknight";
 
 /*
@@ -108,10 +108,10 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
           <WeMadeItButton key={recipe.id} recipe={recipe} />
         </div>
       );
-    case "divider":
-      return <DividerHero recipe={recipe} />;
-    case "dividerList":
-      return <DividerList recipe={recipe} />;
+    case "contentsTitle":
+      return <ContentsTitle recipe={recipe} continued={block.continued} />;
+    case "contentsRow":
+      return <ContentsLine row={recipe.contents![block.i]} continued={block.continued} />;
     case "blank":
       return (
         <div className="grid h-full place-items-center text-center text-ink-soft/60">

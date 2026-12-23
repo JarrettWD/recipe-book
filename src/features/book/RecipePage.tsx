@@ -12,7 +12,7 @@ import { SourceLine } from "./SourceLine";
 import { RecipePhoto } from "./RecipePhoto";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
-import { DividerPage } from "./Divider";
+import { ContentsPage } from "./Contents";
 import { WeeknightBadges } from "../../components/Weeknight";
 
 interface Props {
@@ -26,7 +26,7 @@ interface Props {
 
 /** One recipe rendered as a "Display mode" book page. */
 export function RecipePage(props: Props) {
-  return props.recipe.divider ? <DividerPage recipe={props.recipe} /> : <Recipe {...props} />;
+  return props.recipe.contents ? <ContentsPage recipe={props.recipe} pageNumber={props.pageNumber} /> : <Recipe {...props} />;
 }
 
 function Recipe({ recipe, pageNumber, showCookButton, wideIngredients }: Props) {

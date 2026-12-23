@@ -7,6 +7,7 @@ import { SignIn } from "../features/auth/SignIn";
 import { NotLinked } from "../features/auth/NotLinked";
 import { ChangePassword } from "../features/auth/ChangePassword";
 import { WheelIcon } from "./WheelIcon";
+import { ContentsIcon } from "./ContentsIcon";
 import { SearchButton } from "../features/search/Search";
 import { Kitchen, openingMs } from "../features/kitchen/Kitchen";
 import { forgetKitchen, kitchenDue, markVisit, savedKitchen } from "../features/kitchen/visit";
@@ -55,14 +56,27 @@ export function AppShell() {
   useEffect(() => {
     if (goingTo !== pathname) return;
     setGoingTo(null);
-    setState((cur) => cur && { ...cur, show: "closed" });
+    if (coverNext.current) openCover();
+    else setState((cur) => cur && { ...cur, show: "closed" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goingTo, pathname]);
+  /** Open the cover (as "Open the book" does) once that page is the current one */
+  const coverNext = useRef(false);
   function go(to: string) {
+    coverNext.current = false;
     setGoingTo(to.split("?")[0]);
     void navigate(to);
   }
+  function openContents() {
+    coverNext.current = true;
+    setGoingTo("/book/contents");
+    void navigate("/book/contents", { replace: pathname === "/" });
+  }
   async function openBook() {
     if (!/^\/book(\/|$)/.test(pathname)) await navigate("/book", { replace: pathname === "/" });
+    openCover();
+  }
+  function openCover() {
     const ms = openingMs();
     if (!ms || !profile) return set("closed");
     set("opening");
@@ -73,7 +87,7 @@ export function AppShell() {
     <>
       {show !== "open" && <Shell onKitchen={() => set("open")} />}
       {who && show !== "closed" && (
-        <Kitchen key={who.id} who={who} me={profile} opening={show === "opening"} onOpenBook={() => void openBook()} go={go} />
+        <Kitchen key={who.id} who={who} me={profile} opening={show === "opening"} onOpenBook={() => void openBook()} onOpenContents={openContents} go={go} />
       )}
     </>
   );
@@ -82,6 +96,10 @@ export function AppShell() {
 function Shell({ onKitchen }: { onKitchen: () => void }) {
   const { loading, session, profile } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+  const onContents = location.pathname === "/book/contents";
+  // `jump` turns the open book to that page.
+  const openContents = () => void navigate("/book/contents", { state: { jump: Date.now() } });
   const inCookMode = location.pathname.startsWith("/cook/");
   // Signed in (again) on a phone that allows notifications: its reminders and timer alerts are theirs now.
   const myId = profile?.id;
@@ -130,11 +148,16 @@ function Shell({ onKitchen }: { onKitchen: () => void }) {
           </h1>
           <nav className="flex items-center gap-0.5 sm:gap-1">
             <SearchButton />
-            <NavLink to="/book" className={tab}>Book</NavLink>
+            <NavLink to="/book" className={(s) => tab({ isActive: s.isActive && !onContents })}>Book</NavLink>
+            <button type="button" onClick={openContents} aria-label="Contents" title="Contents: every recipe in the book" aria-current={onContents ? "page" : undefined}
+              className={`${tab({ isActive: onContents })} max-sm:hidden`}>
+              <ContentsIcon className="size-6 xl:hidden" />
+              <span className="hidden xl:inline">Contents</span>
+            </button>
             <NavLink to="/spin" className={spinTab} aria-label="Spin for dinner">
               <WheelIcon className="size-5" />
 
-              <span className="ml-1.5 hidden whitespace-nowrap sm:inline">Spin for dinner</span>
+              <span className="ml-1.5 hidden whitespace-nowrap md:inline">Spin for dinner</span>
             </NavLink>
             {!isViewer(profile) && (
               // The plan and its shopping list share one menu item.
@@ -198,7 +221,7 @@ function Shell({ onKitchen }: { onKitchen: () => void }) {
               </svg>
               <span className="hidden xl:inline">Sign out</span>
             </button>
-            <MoreMenu owner={owner} tastes={more} onKitchen={onKitchen} />
+            <MoreMenu owner={owner} tastes={more} onContents={openContents} onKitchen={onKitchen} />
           </nav>
         </div>
       </header>
@@ -210,8 +233,8 @@ function Shell({ onKitchen }: { onKitchen: () => void }) {
   );
 }
 
-/** Phones: "More" holds Chef Moose's Kitchen, Tastes (owner, editor), People (owner) and Sign out, as big rows. */
-function MoreMenu({ owner, tastes, onKitchen }: { owner: boolean; tastes: boolean; onKitchen: () => void }) {
+/** Phones: "More" holds Contents, Chef Moose's Kitchen, Tastes (owner, editor), People (owner) and Sign out, as big rows. */
+function MoreMenu({ owner, tastes, onContents, onKitchen }: { owner: boolean; tastes: boolean; onContents: () => void; onKitchen: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -240,6 +263,9 @@ function MoreMenu({ owner, tastes, onKitchen }: { owner: boolean; tastes: boolea
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 z-40 mt-1 w-72 overflow-hidden rounded-2xl border border-rule bg-paper py-1 shadow-xl">
+          <button type="button" role="menuitem" className={`${row} ${location.pathname === "/book/contents" ? "text-accent" : "text-ink"}`} onClick={() => { setOpen(false); onContents(); }}>
+            <ContentsIcon className="size-6 shrink-0" /> Contents
+          </button>
           <button type="button" role="menuitem" className={`${row} text-ink`} onClick={() => { setOpen(false); onKitchen(); }}>
             <span aria-hidden className="text-xl">🫎</span> Chef Moose's Kitchen
           </button>

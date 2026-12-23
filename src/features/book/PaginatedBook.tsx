@@ -3,6 +3,7 @@ import type { BookRecipe } from "../../lib/types";
 import { FlipBook, type BookSpec, type FlipBookHandle } from "./FlipBook";
 import { BlockView, INGREDIENT_GRID, IngredientRow, PaperPage } from "./PageBlocks";
 import { allBlocks, blockKey, colIngKey, paginate, type BookPage } from "./paginate";
+import { ContentsNavContext, type ContentsNav } from "./Contents";
 import { SourceLine } from "./SourceLine";
 import { useMeasureKey } from "../measure/store";
 
@@ -146,13 +147,24 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
     [pages, onRecipeChange],
   );
 
-  useImperativeHandle(ref, () => ({
-    goToRecipe(ri) {
+  const goToRecipe = useCallback(
+    (ri: number) => {
       recipeRef.current = ri;
       flipRef.current?.goTo(firstPageOf(ri));
       onRecipeChange(ri);
     },
-  }));
+    [firstPageOf, onRecipeChange],
+  );
+  useImperativeHandle(ref, () => ({ goToRecipe }), [goToRecipe]);
+
+  const contentsNav = useMemo<ContentsNav>(
+    () => ({
+      pageOf: (ri) => firstPageOf(ri) + 1,
+      goTo: goToRecipe,
+      turn: (by) => (by > 0 ? flipRef.current?.next() : flipRef.current?.prev()),
+    }),
+    [firstPageOf, goToRecipe],
+  );
 
   const renderPage = useCallback(
     (i: number) => {
@@ -186,8 +198,9 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
   );
 
   return (
-    // overflow-hidden: while a page curls, page-flip draws it past the book's edge. Clipping here stops
-    // that from adding scrollbars or changing the area's size (which used to rebuild the book mid-turn).
+    <ContentsNavContext.Provider value={contentsNav}>
+    {/* overflow-hidden: while a page curls, page-flip draws it past the book's edge. Clipping here stops
+       that from adding scrollbars or changing the area's size (which used to rebuild the book mid-turn). */}
     <div className="flex min-h-0 flex-1 items-center gap-1.5 overflow-hidden overscroll-none px-1.5 py-3 sm:gap-2 sm:px-2">
       {/* Single page: arrows either side. Spread: arrows sit in the right rail to give the pages more width. */}
       {mode === "single" && prevBtn}
@@ -239,5 +252,6 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
         </div>
       )}
     </div>
+    </ContentsNavContext.Provider>
   );
 });

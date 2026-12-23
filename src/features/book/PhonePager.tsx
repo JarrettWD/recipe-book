@@ -1,5 +1,6 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import type { BookRecipe } from "../../lib/types";
+import { ContentsNavContext, type ContentsNav } from "./Contents";
 import { RecipePage } from "./RecipePage";
 
 export interface PagerHandle {
@@ -84,18 +85,29 @@ export const PhonePager = forwardRef<PagerHandle, Props>(function PhonePager(
     return () => el.removeEventListener("scroll", onScroll);
   }, [onPageChange, syncHeight, showTopOfPage]);
 
-  useImperativeHandle(ref, () => ({
-    goTo(index) {
+  const goTo = useCallback(
+    (index: number) => {
       const el = scroller.current!;
       current.current = index;
       syncHeight();
       showTopOfPage();
       onPageChange(index);
-      el.scrollTo({ left: index * el.clientWidth, behavior: "smooth" });
+      // Start at the top of that page, wherever it was scrolled to before.
+      el.children[index]?.scrollTo({ top: 0 });
+      // Slide to a page nearby; go straight to one far away (as on tablets). Sliding past dozens of pages is slow, and
+      // the pages it passes would be taken for the one being read.
+      // (Measured, not index × width: page widths can be fractions, which add up over a long book.)
+      const by = (el.children[index]?.getBoundingClientRect().left ?? 0) - el.getBoundingClientRect().left;
+      const near = Math.abs(by) <= 2.5 * el.clientWidth;
+      el.scrollTo({ left: el.scrollLeft + by, behavior: near ? "smooth" : ("instant" as ScrollBehavior) });
     },
-  }));
+    [onPageChange, syncHeight, showTopOfPage],
+  );
+  useImperativeHandle(ref, () => ({ goTo }), [goTo]);
+  const contentsNav = useMemo<ContentsNav>(() => ({ pageOf: (i) => i + 1, goTo }), [goTo]);
 
   return (
+    <ContentsNavContext.Provider value={contentsNav}>
     <div
       ref={scroller}
       className="no-scrollbar flex h-full snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain short:h-auto"
@@ -111,5 +123,6 @@ export const PhonePager = forwardRef<PagerHandle, Props>(function PhonePager(
         </div>
       ))}
     </div>
+    </ContentsNavContext.Provider>
   );
 });

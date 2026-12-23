@@ -5,6 +5,7 @@ import { useLayout, useShortScreen, useTwoColumnIngredients } from "../../lib/us
 import type { BookRecipe, Chapter } from "../../lib/types";
 import { ArrangeToggle, ChapterChips, ChapterEdgeTabs, type Arrangement, type Section } from "./ChapterTabs";
 import { CONTINENTS, countryByCode, flagOf } from "../passport/countries";
+import { CONTENTS_ID, contentsRows, sectionRows } from "./contentsRows";
 import { PaginatedBook, type PaginatedBookHandle } from "./PaginatedBook";
 import { PhonePager, type PagerHandle } from "./PhonePager";
 import { familyAverage, RatingsProvider, useRatings } from "../ratings/RatingsProvider";
@@ -43,13 +44,47 @@ const CONTINENT_COLOURS: Record<string, string> = {
 };
 const AROUND = "#C9B48D";
 
-/** A country's divider page, as an entry in the book's list (it's not a recipe). */
-function divider(key: string, title: string, country: string | null, continent: string | null, recipes: BookRecipe[]): BookRecipe {
+/** A page of the book that isn't a recipe. */
+function extraPage(id: string, title: string): BookRecipe {
   return {
-    id: `divider-${key}`, household_id: "", chapter_id: null, title, description: null, servings: null, prep_min: null,
+    id, household_id: "", chapter_id: null, title, description: null, servings: null, prep_min: null,
     cook_min: null, total_min: null, ingredients: [], steps: [], notes: null, tags: [], created_at: "", chapters: null,
-    family_notes: [], divider: { country, continent, titles: recipes.map((r) => r.title) },
+    family_notes: [],
   };
+}
+/** The page that opens a chapter or country, as an entry in the book's list. */
+const divider = (key: string, title: string, opens: NonNullable<BookRecipe["divider"]>): BookRecipe => ({ ...extraPage(`divider-${key}`, title), divider: opens });
+
+type Arranged = { list: BookRecipe[]; sections: Section[]; sectionOf: string[] };
+/** Puts the Contents at the front of the book, so everything else moves along by one, and fills in each opener's list. */
+function withContents({ list, sections, sectionOf }: Arranged, favourites: Set<string>): Arranged {
+  const entries = { list, sectionOf, favourites, offset: 1 };
+  const filled = list.map((r, i): BookRecipe => {
+    if (!r.divider) return r;
+    const colour = sections.find((s) => s.id === sectionOf[i])?.colour ?? AROUND;
+    const heading = r.divider.colour ? "In this chapter" : "In this section";
+    return { ...r, contents: [{ kind: "section", text: heading, colour, index: undefined }, ...sectionRows(sectionOf[i], entries)] };
+  });
+  return {
+    list: [{ ...extraPage(CONTENTS_ID, "Contents"), contents: contentsRows(sections, entries) }, ...filled],
+    sections: sections.map((s) => ({ ...s, page: s.page == null ? undefined : s.page + 1 })),
+    sectionOf: [CONTENTS_ID, ...sectionOf],
+  };
+}
+
+/** Chapters view: each chapter's opener page, then its recipes (A to Z). Recipes with no chapter go last. */
+function byChapter(all: BookRecipe[], chapters: Chapter[]): Arranged {
+  const list: BookRecipe[] = [];
+  const sectionOf: string[] = [];
+  const sections = chapters.map((c): Section => {
+    const page = list.length;
+    list.push(divider(c.id, c.name, { colour: c.colour, country: null, continent: null }), ...all.filter((r) => r.chapter_id === c.id));
+    while (sectionOf.length < list.length) sectionOf.push(c.id);
+    return { id: c.id, label: c.name, colour: c.colour, page };
+  });
+  const known = new Set(chapters.map((c) => c.id));
+  const loose = all.filter((r) => !known.has(r.chapter_id ?? ""));
+  return { list: [...list, ...loose], sections, sectionOf: [...sectionOf, ...loose.map(() => "")] };
 }
 
 /**
@@ -80,14 +115,14 @@ function byCuisine(own: BookRecipe[], favourites: BookRecipe[], fav: Chapter | u
       const c = countryByCode(code)!;
       rs.sort(byTitle);
       sections.push({ id: `c-${code}`, label: `${flagOf(code)} ${c.name}`, colour: CONTINENT_COLOURS[continent], group: continent, page: list.length });
-      add(divider(code, c.name, code, continent, rs), `c-${code}`);
+      add(divider(code, c.name, { country: code, continent }), `c-${code}`);
       rs.forEach((r) => add(r, `c-${code}`));
     }
   }
   const unknown = own.filter((r) => !countryByCode(r.origin_country)).sort(byTitle);
   if (unknown.length) {
     sections.push({ id: "c-around", label: "🌍 Around the world", colour: AROUND, group: "Everywhere else", page: list.length });
-    add(divider("around", "Around the world", null, null, unknown), "c-around");
+    add(divider("around", "Around the world", { country: null, continent: null }), "c-around");
     unknown.forEach((r) => add(r, "c-around"));
   }
   return { list, sections, sectionOf };
@@ -171,16 +206,9 @@ function Book() {
           .map((r) => ({ ...r, chapter_id: fav.id, chapters: fav, favouriteCopy: { key: `fav-${r.id}`, homeChapter: r.chapters } }))
           .sort((a, b) => a.title.localeCompare(b.title))
       : [];
-    if (arrangement === "cuisine") return byCuisine(own, copies, fav);
+    if (arrangement === "cuisine") return withContents(byCuisine(own, copies, fav), ids);
     const list = [...own, ...copies].sort(bookOrder);
-    const sections: Section[] = chapters.map((c) => ({
-      id: c.id, label: c.name, colour: c.colour,
-      page: (() => {
-        const i = list.findIndex((r) => r.chapter_id === c.id);
-        return i < 0 ? undefined : i;
-      })(),
-    }));
-    return { list, sections, sectionOf: list.map((r) => r.chapter_id ?? "") };
+    return withContents(byChapter(list, chapters), ids);
   }, [own, fav, favKey, arrangement, chapters]);
   const recipes = arranged?.list ?? null;
 
@@ -192,7 +220,7 @@ function Book() {
     (i: number) => {
       setIndex(i);
       const r = recipes?.[i];
-      // A divider page isn't a recipe: the address keeps the last recipe.
+      // A divider page isn't a recipe: the address keeps the last recipe. (The Contents has its own: /book/contents.)
       if (r && !r.divider) navigate(`/book/${r.id}`, { replace: true });
     },
     [recipes, navigate],
@@ -208,7 +236,7 @@ function Book() {
   // Opening a different recipe puts any scaled recipe back to its own servings.
   const currentId = recipes?.[Math.min(index, recipes.length - 1)]?.id;
   useEffect(() => {
-    if (currentId && !currentId.startsWith("divider-")) keepScaleOnlyFor(currentId);
+    if (currentId && currentId !== CONTENTS_ID && !currentId.startsWith("divider-")) keepScaleOnlyFor(currentId);
   }, [currentId]);
 
   const location = useLocation();
@@ -218,7 +246,8 @@ function Book() {
   useEffect(() => {
     if (!jump || !recipes) return;
     const i = recipes.findIndex((r) => r.id === recipeId && !r.favouriteCopy);
-    if (i >= 0 && i !== index) goToRef.current(i);
+    // The Contents can be several pages long: its button always goes to the first.
+    if (i >= 0 && (i !== index || recipeId === CONTENTS_ID)) goToRef.current(i);
     // Only when a new jump arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jump]);
@@ -226,7 +255,7 @@ function Book() {
   if (error) return <p role="alert" className="p-6 text-accent">Couldn't load the book: {error}</p>;
   // Wait for the family and the pairings too: the tablet/laptop pages are measured once, with both.
   if (!own || !recipes || ratingsStatus === "loading" || !pairs.rows) return <p className="p-6 text-ink-soft">Opening the book…</p>;
-  if (recipes.length === 0) {
+  if (own.length === 0) {
     return (
       <div className="mx-auto max-w-md px-6 py-16 text-center">
         <h2 className="text-3xl font-semibold">The book is empty</h2>
@@ -238,7 +267,7 @@ function Book() {
 
   const at = Math.min(index, recipes.length - 1);
   const current = recipes[at];
-  const isRecipe = !!current && !current.divider;
+  const isRecipe = !!current && !current.contents;
 
   /** Switch Chapters / Cuisine, staying on the same recipe. */
   function arrange(a: Arrangement) {
@@ -313,7 +342,7 @@ function Book() {
               </Link>
             </>
           ) : (
-            <p className="flex min-h-14 flex-1 items-center text-lg font-semibold">Swipe to see the recipes →</p>
+            <p className="flex min-h-14 flex-1 items-center text-lg font-semibold">{current.contents?.some((r) => r.kind === "recipe") ? "Swipe to see the recipes →" : "Swipe to turn the page →"}</p>
           )}
           <span className="shrink-0 text-sm text-ink-soft" aria-live={short ? "off" : "polite"}>
             {index + 1} / {recipes.length}

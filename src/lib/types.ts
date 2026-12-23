@@ -102,14 +102,25 @@ export interface BookRecipe extends RecipeRow {
   family_notes: FamilyNote[];
   /** Set on the extra copy shown in Family Favourites: a unique key, and the recipe's own chapter. */
   favouriteCopy?: { key: string; homeChapter: Chapter | null };
-  /** Cuisine view only: not a recipe but a country's divider page (country null = "Around the world"),
-   *  with the titles of the recipes that follow it. */
-  divider?: { country: string | null; continent: string | null; titles: string[] };
+  /** Not a recipe but the page that opens a chapter (`colour` set), or in Cuisine view a country (null = "Around
+   *  the world"). `contents` lists the recipes that follow it. */
+  divider?: { colour?: string; country: string | null; continent: string | null };
+  /** Not a recipe but a list: the Contents at the front of the book, or what's in a chapter or country. */
+  contents?: ContentsRow[];
   /** Link to show the "Our result" photo (private bucket, so it's a signed link). */
   heroUrl?: string;
   /** Where it came from (link, or photos of the original card). */
   recipe_sources?: RecipeSource[];
 }
+
+/** One line of the book's Contents. */
+export type ContentsRow =
+  /** Cuisine view: a continent */
+  | { kind: "group"; text: string }
+  /** A chapter or country. `index`: the place in the book to go to when it's tapped (none: just a heading) */
+  | { kind: "section"; text: string; colour: string; index: number | undefined }
+  | { kind: "recipe"; title: string; variation: string | null; tags: string[]; country: string | null; favourite: boolean; index: number }
+  | { kind: "empty" };
 
 /** A saved earlier version of a recipe (what it looked like before an edit). */
 export interface RecipeVersion {

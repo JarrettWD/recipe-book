@@ -4,6 +4,7 @@ import { canEdit } from "../../lib/auth";
 import type { Profile } from "../../lib/types";
 import { WeeknightBadges } from "../../components/Weeknight";
 import { WheelIcon } from "../../components/WheelIcon";
+import { ContentsIcon } from "../../components/ContentsIcon";
 import { DancingMoose } from "../spin/Moose";
 import { useLive } from "../plan/api";
 import { weekdayOf } from "../plan/busy";
@@ -80,13 +81,15 @@ function KitchenLoader({ me, onData }: { me: Profile; onData: (d: KitchenData) =
   return null;
 }
 
-export function Kitchen({ who, me, opening, onOpenBook, go }: {
+export function Kitchen({ who, me, opening, onOpenBook, onOpenContents, go }: {
   who: Who;
   /** Set once the book has answered (before that, `who` is what's saved on this device) */
   me: Profile | null;
   /** The cover is opening: the book is already underneath */
   opening: boolean;
   onOpenBook: () => void;
+  /** Opens the book at its Contents */
+  onOpenContents: () => void;
   /** To another page */
   go: (to: string) => void;
 }) {
@@ -165,10 +168,16 @@ export function Kitchen({ who, me, opening, onOpenBook, go }: {
               ) : null}
             </div>
             <div className={`grid gap-3 short:gap-2 ${viewer ? "kitchen-wide:grid-cols-2" : "grid-cols-3 kitchen-wide:grid-cols-2"}`}>
+              <div className={`flex gap-2 ${viewer ? "" : "col-span-3 kitchen-wide:col-span-1"}`}>
               <button type="button" disabled={!online} onClick={onOpenBook}
-                className={`tap flex min-h-20 items-center justify-center gap-3 rounded-2xl bg-ink px-4 font-display text-2xl leading-tight font-semibold text-paper shadow-lg hover:bg-[#42342b] disabled:opacity-50 kitchen-wide:min-h-28 short:min-h-16! short:text-xl ${viewer ? "" : "col-span-3 kitchen-wide:col-span-1"}`}>
+                className="tap flex min-h-20 min-w-0 flex-1 items-center justify-center gap-3 rounded-2xl bg-ink px-3 font-display text-2xl leading-tight font-semibold text-paper shadow-lg hover:bg-[#42342b] disabled:opacity-50 kitchen-wide:min-h-28 short:min-h-16! short:text-xl">
                 <span aria-hidden className="text-3xl leading-none">📖</span> Open the book
               </button>
+              <button type="button" disabled={!online} onClick={onOpenContents}
+                className="tap flex min-h-20 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-ink bg-white px-1 text-base leading-tight font-bold text-ink hover:bg-paper-deep disabled:opacity-50 kitchen-wide:min-h-28 short:min-h-16!">
+                <ContentsIcon className="size-7" /> Contents
+              </button>
+              </div>
               {!viewer && (
                 <>
                   <Small icon={<WheelIcon className="size-8" />} label="What's for dinner?" disabled={!online} onClick={() => go("/spin")} />

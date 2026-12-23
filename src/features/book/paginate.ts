@@ -1,4 +1,4 @@
-import type { BookRecipe } from "../../lib/types";
+import type { BookRecipe, ContentsRow } from "../../lib/types";
 
 /** A piece of a recipe that is never split across pages. */
 export type Block =
@@ -25,9 +25,9 @@ export type Block =
   | { kind: "cook" }
   | { kind: "running" }
   | { kind: "blank" }
-  /** Cuisine view: a country's divider page (flag, map, count) and its list of recipes */
-  | { kind: "divider" }
-  | { kind: "dividerList" };
+  /** The Contents, or the page that opens a chapter or country: its title (or flag, map and count), and its lines (a chapter's heading can be repeated as "Mains, continued") */
+  | { kind: "contentsTitle"; continued: boolean }
+  | { kind: "contentsRow"; i: number; continued: boolean };
 
 export interface BookPage {
   recipeIndex: number;
@@ -43,6 +43,9 @@ export function blockKey(recipeIndex: number, b: Block): string {
     case "step":
     case "noteLine":
       return `${recipeIndex}:${b.kind}:${b.i}`;
+    case "contentsRow":
+      return `${recipeIndex}:${b.kind}:${b.i}:${b.continued ? 1 : 0}`;
+    case "contentsTitle":
     case "ingHeading":
     case "methodHeading":
     case "notesHeading":
@@ -78,7 +81,16 @@ export function noteItems(r: BookRecipe): NoteItem[] {
 
 /** Every block a recipe can use, so the measurer can size them all. */
 export function allBlocks(r: BookRecipe): Block[] {
-  if (r.divider) return [{ kind: "divider" }, { kind: "dividerList" }];
+  if (r.contents) {
+    return [
+      { kind: "contentsTitle", continued: false },
+      { kind: "contentsTitle", continued: true },
+      ...r.contents.flatMap((row, i): Block[] => [
+        { kind: "contentsRow", i, continued: false },
+        ...(row.kind === "section" ? [{ kind: "contentsRow", i, continued: true } as Block] : []),
+      ]),
+    ];
+  }
   return [
     { kind: "header" },
     { kind: "allergy" },
@@ -110,6 +122,8 @@ export function allBlocks(r: BookRecipe): Block[] {
  *   then "Goes well with", family ratings and the cook button.
  * - With ingColumns = 2 each recipe is laid out both ways and keeps whichever needs fewer
  *   spreads (two columns on a tie), so narrow wide-screens aren't punished by skinny columns.
+ * - The Contents, and the page that opens a chapter or country, fill as many pages as they need; a heading
+ *   always has its first line under it. In a spread, an opener has the left page and its list starts on the right.
  * - In "spread" mode every recipe uses an even number of pages (a blank page is added if needed),
  *   so each recipe starts on a left page and a page turn always reaches the next recipe's spread.
  */
@@ -124,17 +138,8 @@ export function paginate(
   const turns = (n: number) => (mode === "spread" ? Math.ceil(n / 2) : n);
 
   recipes.forEach((r, ri) => {
-    // A divider: one page, or in a spread the hero on the left and its list on the right.
-    if (r.divider) {
-      const hero: Block = { kind: "divider" };
-      const list: Block = { kind: "dividerList" };
-      const together = heightOf(blockKey(ri, hero)) + heightOf(blockKey(ri, list)) <= available;
-      const blocks: Block[][] = mode === "single" && together ? [[hero, list]] : [[hero], [list]];
-      blocks.forEach((b, pageInRecipe) => out.push({ recipeIndex: ri, pageInRecipe, blocks: b }));
-      return;
-    }
-    let pages = layoutRecipe(r, ri, ingColumns);
-    if (ingColumns === 2) {
+    let pages = r.contents ? layoutContents(r.contents, ri, !!r.divider) : layoutRecipe(r, ri, ingColumns);
+    if (ingColumns === 2 && !r.contents) {
       const oneColumn = layoutRecipe(r, ri, 1);
       if (turns(oneColumn.length) < turns(pages.length)) pages = oneColumn;
     }
@@ -143,6 +148,36 @@ export function paginate(
   });
 
   return out;
+
+  function layoutContents(rows: ContentsRow[], ri: number, opener: boolean): Block[][] {
+    const h = (b: Block) => heightOf(blockKey(ri, b));
+    const line = (i: number, continued = false): Block => ({ kind: "contentsRow", i, continued });
+    const pages: Block[][] = [[{ kind: "contentsTitle", continued: false }]];
+    let used = h(pages[0][0]);
+    if (opener && mode === "spread") {
+      pages.push([]);
+      used = 0;
+    }
+    let section = -1; // the chapter being listed
+    for (let i = 0; i < rows.length; ) {
+      // Headings stay with the first line under them.
+      const keep = [line(i)];
+      let j = i;
+      while (rows[j].kind !== "recipe" && rows[j].kind !== "empty" && j + 1 < rows.length) keep.push(line(++j));
+      const need = keep.reduce((s, b) => s + h(b), 0);
+      if (used + need > available) {
+        const top: Block[] = [{ kind: "contentsTitle", continued: true }];
+        if (rows[i].kind === "recipe" && section >= 0) top.push(line(section, true));
+        pages.push(top);
+        used = top.reduce((s, b) => s + h(b), 0);
+      }
+      pages[pages.length - 1].push(...keep);
+      used += need;
+      for (let k = i; k <= j; k++) if (rows[k].kind === "section") section = k;
+      i = j + 1;
+    }
+    return pages;
+  }
 
   function layoutRecipe(r: BookRecipe, ri: number, ingColumns: 1 | 2): Block[][] {
     const pages: Block[][] = [];

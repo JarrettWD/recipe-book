@@ -8,7 +8,7 @@ const MAX_PAGE_BYTES = 3_000_000;
 
 /** Why a page couldn't be opened: the site refuses us, it isn't answering, or there's no such page. */
 export type Trouble = "blocked" | "down" | "missing";
-export type Opened = { html: string; url: string; trouble?: undefined } | { html: ""; trouble: Trouble; status: number };
+export type Opened = { html: string; url: string; /** What the site says it is */ type: string; trouble?: undefined } | { html: ""; url?: undefined; trouble: Trouble; status: number };
 
 type Options = Pick<Parameters<typeof fetchPublicPage>[1], "fetcher" | "lookup"> & { timeoutMs?: number; /** Between the two tries */ waitMs?: number; once?: boolean };
 
@@ -31,9 +31,14 @@ export async function openPage(u: URL, opts: Options = {}): Promise<Opened> {
       return { html: "", trouble: "down", status: 0 };
     }
     if (page.ok) {
-      // A picture or a download isn't a page to read.
-      const html = !page.type || /html|xml|^text\/plain$/.test(page.type) ? page.html : "";
-      return isCheckPage(html) ? { html: "", trouble: "blocked", status: page.status } : { html, url: page.url };
+      if (page.type && !/html|xml|^text\/plain$/.test(page.type)) {
+        // The link is to a picture or a download: not a page to read. But a picture at a page's address is
+        // what some sites send instead of the page, to visitors they turn away.
+        return /\.[a-z0-9]{2,5}$/i.test(u.pathname) ? { html: "", url: page.url, type: page.type } : { html: "", trouble: "blocked", status: page.status };
+      }
+      const html = page.html;
+      // "OK" with nothing on it: how some sites turn a visitor away without saying so.
+      return !html.trim() || isCheckPage(html) ? { html: "", trouble: "blocked", status: page.status } : { html, url: page.url, type: page.type };
     }
     if ((page.status === 403 || page.status === 429) && attempt === 1 && !opts.once) {
       await new Promise((r) => setTimeout(r, opts.waitMs ?? 1500));

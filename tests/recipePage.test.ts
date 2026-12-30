@@ -38,6 +38,11 @@ test("a refused page is asked for once more, with a browser's headers", async ()
 test("a robot check counts as blocked; missing pages and broken sites don't", async () => {
   const trouble = async (a: () => Response) => (await openPage(U, web({ [U.href]: [a] }).opts)).trouble;
   assert.equal(await trouble(page(CHECK)), "blocked");
+  assert.equal(await trouble(page("")), "blocked", "says OK, but sends nothing");
+  const picture = () => new Response("x", { headers: { "content-type": "image/jpeg" } });
+  assert.equal(await trouble(picture), "blocked", "a picture instead of the page");
+  const photo = new URL("https://blog.com/orzo.jpg");
+  assert.equal((await openPage(photo, web({ [photo.href]: [picture] }).opts)).trouble, undefined, "a link to a photo is just that");
   assert.equal(await trouble(no(404)), "missing");
   assert.equal(await trouble(no(500)), "down");
   assert.equal((await openPage(U, web({}).opts)).trouble, "down");

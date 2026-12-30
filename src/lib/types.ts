@@ -25,7 +25,7 @@ export interface Extraction {
   suggested_chapter: string | null;
   tags: string[];
   serving_suggestions: string[];
-  extraction_method?: "json-ld" | "page-text" | "photo" | "pdf" | "video" | "text";
+  extraction_method?: "json-ld" | "page-text" | "photo" | "pdf" | "video" | "text" | "web-fetch";
   /** Read from a YouTube video's description: the video, to credit and link */
   video?: { url: string; title: string; creator: string };
   /** Where the dish is from: a two-letter country code and how to say it ("Sichuan, China") */

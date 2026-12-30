@@ -32,10 +32,13 @@ type PhotoJob =
 /** What the review form is showing: from a link, from pasted text, or from photos. */
 type Origin = { kind: "url"; url: string } | { kind: "text"; text: string; family: boolean } | { kind: "photo"; scans: Scan[] };
 
-/** Why a link or pasted text couldn't be read. `noRecipe`: the page is fine, it just has no recipe text. */
+/** Why a link or pasted text couldn't be read. */
 interface ReadProblem {
   message: string;
+  /** The page is fine, it just has no recipe text */
   noRecipe?: boolean;
+  /** The website doesn't let the app read it (or isn't answering): paste or photograph it instead */
+  blocked?: boolean;
   video?: { url: string; title: string; creator: string } | null;
   /** Its description was read (no recipe), YouTube wouldn't show it, or the video is gone */
   videoState?: "read" | "unread" | "gone" | null;
@@ -52,6 +55,7 @@ async function extract(body: { url: string } | { text: string; family: boolean }
     problem: {
       message: b?.error ?? error.message,
       noRecipe: b?.code === "no_recipe",
+      blocked: b?.code === "blocked",
       video: b?.video,
       videoState: b?.video_state,
     },
@@ -67,6 +71,8 @@ export function Component() {
   const [pasted, setPasted] = useState("");
   const [textProblem, setTextProblem] = useState<ReadProblem | null>(null);
   const pasteBox = useRef<HTMLTextAreaElement>(null);
+  const photoSection = useRef<HTMLElement>(null);
+  const choosePhotos = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [extraction, setExtraction] = useState<Extraction | null>(null);
   const [origin, setOrigin] = useState<Origin | null>(null);
@@ -226,6 +232,11 @@ export function Component() {
   function goToPaste() {
     pasteBox.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     pasteBox.current?.focus({ preventScroll: true });
+  }
+
+  function goToPhotos() {
+    photoSection.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    choosePhotos.current?.focus({ preventScroll: true });
   }
 
   // ── Photos ──
@@ -407,7 +418,7 @@ export function Component() {
               YouTube video, it checks the video's description too.
             </p>
           )}
-          {linkProblem && <Problem problem={linkProblem} onPaste={goToPaste} />}
+          {linkProblem && <Problem problem={linkProblem} onPaste={goToPaste} onPhotos={goToPhotos} />}
         </section>
 
         {/* From pasted text */}
@@ -447,14 +458,14 @@ export function Component() {
         </div>
 
         {/* From photos */}
-        <section aria-labelledby="from-photo" className="rounded-xl border border-rule bg-paper-deep/40 p-4">
+        <section ref={photoSection} aria-labelledby="from-photo" className="scroll-mt-20 rounded-xl border border-rule bg-paper-deep/40 p-4">
           <h3 id="from-photo" className="text-xl font-semibold">From a photo or PDF</h3>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
             <button type="button" disabled={busy || picked.length >= MAX_SCANS} onClick={() => camera.current?.click()}
               className="tap flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-rule bg-paper px-2 text-center text-lg leading-tight font-semibold hover:bg-paper-deep disabled:opacity-50">
               <span aria-hidden className="text-2xl">📷</span> Take photo of a recipe
             </button>
-            <button type="button" disabled={busy || picked.length >= MAX_SCANS} onClick={() => gallery.current?.click()}
+            <button ref={choosePhotos} type="button" disabled={busy || picked.length >= MAX_SCANS} onClick={() => gallery.current?.click()}
               className="tap flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-rule bg-paper px-2 text-center text-lg leading-tight font-semibold hover:bg-paper-deep disabled:opacity-50">
               <span aria-hidden className="text-2xl">🖼</span> Choose photos
             </button>
@@ -541,13 +552,24 @@ export function Component() {
   );
 }
 
-/** Why nothing was read. A page without recipe text gets a friendly card with what to do next. */
-function Problem({ problem, onPaste }: { problem: ReadProblem; onPaste?: () => void }) {
+/** Why nothing was read. A blocked website, or a page without recipe text, gets a friendly card with what to do next. */
+function Problem({ problem, onPaste, onPhotos }: { problem: ReadProblem; onPaste?: () => void; onPhotos?: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   // Braces matter: newer browsers return a promise here, which React would take for a clean-up function.
   useEffect(() => {
     box.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [problem]);
+  if (problem.blocked) {
+    return (
+      <div ref={box} role="alert" className="mt-4 scroll-my-4 rounded-2xl border-2 border-[#E3B04B] bg-[#FFF8E6] p-4">
+        <p className="text-lg leading-snug font-semibold"><span aria-hidden>🚧 </span>{problem.message}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {onPaste && <button type="button" className="btn-primary min-h-12 flex-1 text-lg whitespace-nowrap" onClick={onPaste}>Paste text</button>}
+          {onPhotos && <button type="button" className="btn-primary min-h-12 flex-1 text-lg whitespace-nowrap" onClick={onPhotos}>Photo import</button>}
+        </div>
+      </div>
+    );
+  }
   if (!problem.noRecipe) {
     return <div ref={box} role="alert" className="mt-3 rounded-lg bg-accent/10 p-3 text-accent">{problem.message}</div>;
   }

@@ -97,7 +97,7 @@ export function ChapterEdgeTabs({ sections, activeId, onSelect, label, lead }: P
   return (
     <div className="flex min-h-0 flex-col gap-2">
       {lead}
-      <nav aria-label={label} className="no-scrollbar flex min-h-0 w-40 flex-col gap-0.5 overflow-y-auto py-1">
+      <nav aria-label={label} className="no-scrollbar flex min-h-0 w-40 flex-col gap-0.5 overflow-y-auto py-1 [@media(max-height:850px)]:gap-0">
         {sections.map((s, i) => {
           const active = s.id === activeId;
           const newGroup = s.group && s.group !== sections[i - 1]?.group;
@@ -110,7 +110,7 @@ export function ChapterEdgeTabs({ sections, activeId, onSelect, label, lead }: P
                 onClick={() => s.page != null && onSelect(s.page)}
                 aria-current={active ? "true" : undefined}
                 aria-label={s.group ? `${s.label}, ${s.group}` : undefined}
-                className={`tap rounded-r-xl py-2 pr-3 pl-4 text-left text-base leading-tight font-semibold shadow-sm transition-all disabled:opacity-40 ${
+                className={`tap rounded-r-xl py-0.5 pr-3 pl-4 text-left text-base leading-tight font-semibold shadow-sm transition-all disabled:opacity-40 ${
                   active ? "translate-x-0 ring-2 ring-ink" : "-translate-x-1.5 hover:translate-x-0"
                 }`}
                 style={{ background: s.colour, color: isDark(s.colour) ? "#FBF6EC" : "#2A211C" }}
@@ -123,7 +123,7 @@ export function ChapterEdgeTabs({ sections, activeId, onSelect, label, lead }: P
         <Link
           to="/dungeon"
           aria-label="The Dungeon: recipes sent away"
-          className="tap mt-1 flex shrink-0 -translate-x-1.5 items-center gap-2 rounded-r-xl border border-l-0 border-dashed border-[#4A3F5C]/50 bg-paper/60 py-2 pr-3 pl-4 text-base font-semibold text-[#4A3F5C] transition-all hover:translate-x-0"
+          className="tap mt-1 flex shrink-0 -translate-x-1.5 [@media(max-height:850px)]:mt-0 items-center gap-2 rounded-r-xl border border-l-0 border-dashed border-[#4A3F5C]/50 bg-paper/60 py-2 pr-3 pl-4 text-base font-semibold text-[#4A3F5C] transition-all hover:translate-x-0"
         >
           <DungeonDoorIcon className="size-5" />
           Dungeon

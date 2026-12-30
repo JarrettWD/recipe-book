@@ -104,8 +104,9 @@ export async function fetchPublicPage(
       signal,
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
-        Accept: "text/html,application/xhtml+xml",
-        "Accept-Language": "en-CA,en;q=0.9",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-CA,en-US;q=0.9,en;q=0.8",
+        "Upgrade-Insecure-Requests": "1",
       },
     });
     const next = [301, 302, 303, 307, 308].includes(res.status) ? res.headers.get("location") : null;

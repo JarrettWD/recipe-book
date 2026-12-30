@@ -5,6 +5,9 @@ import { PhotoViewer } from "../../components/PhotoViewer";
 import { OriginFields } from "../passport/OriginFields";
 import { WeeknightPicker } from "../../components/Weeknight";
 import { cleanWeeknightTags } from "../../lib/weeknight";
+import { SourceFields } from "../../components/SourceFields";
+import type { SourceDraft } from "../../lib/recipeSource";
+import { linkProblem } from "../../lib/sourceSite";
 
 /** Notes on fields Claude wasn't sure about, by field name ("title", "qty", "text" …). */
 type Flags = Record<string, string>;
@@ -27,6 +30,8 @@ export interface Draft {
   origin_label: string;
   /** ⚡ Quick, 🍲 Slow cooker, ❄️ Make-ahead */
   weeknight_tags: string[];
+  /** Pasted text and photos: where it's from; null for the family's own recipe */
+  source: SourceDraft | null;
 }
 
 interface Props {
@@ -37,6 +42,8 @@ interface Props {
   pasted?: { text: string; family: boolean };
   /** From photos: links to the (shrunk) photos, in order */
   photos?: string[];
+  /** Pasted text and photos: ask "Where's it from?", starting with this link (from a failed link import) */
+  credit?: { link: string; family: boolean };
   /** From a PDF: a local link to it, the pages the recipe is on, and whether the method was kept as written */
   pdf?: { url: string; name: string; first_page: number; pages: string; family: boolean; dishPhoto?: string };
   /** e.g. "Recipe 2 of 3 to check" above the form */
@@ -51,7 +58,7 @@ interface Props {
 
 const toNum = (v: string): number | null => (v.trim() === "" ? null : Math.max(0, Math.round(Number(v))) || null);
 
-export function ReviewForm({ extraction, sourceUrl, pasted, photos, pdf, heading, saveLabel = "Save to book", cancelLabel = "Discard", chapters, saving, onSave, onCancel }: Props) {
+export function ReviewForm({ extraction, sourceUrl, pasted, photos, credit, pdf, heading, saveLabel = "Save to book", cancelLabel = "Discard", chapters, saving, onSave, onCancel }: Props) {
   const suggested = chapters.find((c) => c.name === extraction.suggested_chapter);
   const [d, setD] = useState<Draft>({
     title: extraction.title ?? "",
@@ -68,7 +75,11 @@ export function ReviewForm({ extraction, sourceUrl, pasted, photos, pdf, heading
     origin_country: extraction.origin_country ?? null,
     origin_label: extraction.origin_label ?? "",
     weeknight_tags: cleanWeeknightTags(extraction.weeknight_tags),
+    source: null,
   });
+  const [source, setSource] = useState<SourceDraft>({ name: extraction.source_name ?? "", link: credit?.link || (extraction.source_url ?? "") });
+  const [ownRecipe, setOwnRecipe] = useState(!!credit?.family);
+  const sourceRef = useRef<HTMLElement>(null);
   const [tagText, setTagText] = useState((extraction.tags ?? []).join(", "));
 
   // Fields Claude wasn't sure about (photos only). They stay yellow until edited; ingredient and step
@@ -126,7 +137,12 @@ export function ReviewForm({ extraction, sourceUrl, pasted, photos, pdf, heading
       chapterRef.current?.focus({ preventScroll: true });
       return;
     }
-    onSave({ ...d, tags: tagText.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) });
+    if (credit && !ownRecipe && linkProblem(source.link)) {
+      sourceRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      sourceRef.current?.querySelector<HTMLInputElement>("#source-link")?.focus({ preventScroll: true });
+      return;
+    }
+    onSave({ ...d, source: credit && !ownRecipe ? source : null, tags: tagText.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) });
   }
 
   let host = sourceUrl ?? "";
@@ -286,6 +302,17 @@ export function ReviewForm({ extraction, sourceUrl, pasted, photos, pdf, heading
           </div>
           </div>
         </section>
+
+        {credit && (
+          <section ref={sourceRef} aria-labelledby="source-heading">
+            <h3 id="source-heading" className="text-2xl font-semibold">Where's it from?</h3>
+            <label className="tap flex cursor-pointer items-center gap-3">
+              <input type="checkbox" className="size-6 shrink-0 accent-accent" checked={ownRecipe} onChange={(e) => setOwnRecipe(e.target.checked)} />
+              Our family's own recipe (no credit line)
+            </label>
+            {!ownRecipe && <div className="mt-2"><SourceFields value={source} onChange={setSource} /></div>}
+          </section>
+        )}
 
         <section>
           <h3 className="text-2xl font-semibold">Ingredients</h3>

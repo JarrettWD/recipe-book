@@ -17,6 +17,9 @@ import { WeeknightPicker } from "../../components/Weeknight";
 import { cleanWeeknightTags } from "../../lib/weeknight";
 import { askOrigin } from "../passport/api";
 import { countryByCode } from "../passport/countries";
+import { SourceFields } from "../../components/SourceFields";
+import { draftOf, loadSource, mainSource, saveSource, type SourceDraft, type SourceRow } from "../../lib/recipeSource";
+import { linkProblem } from "../../lib/sourceSite";
 
 /*
  * Edit screen for one recipe: details, chapter, ingredients and method (add / remove / reorder),
@@ -29,16 +32,20 @@ export function Component() {
   const { profile } = useAuth();
   const [recipe, setRecipe] = useState<RecipeRow | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [sources, setSources] = useState<SourceRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
-      const [r, ch] = await Promise.all([
+      const [r, ch, src] = await Promise.all([
         supabase.from("recipes").select("*").eq("id", id!).maybeSingle(),
         supabase.from("chapters").select("*").order("sort_order"),
+        loadSource(id!).catch((e: Error) => e),
       ]);
       if (r.error || ch.error) return setError((r.error ?? ch.error)!.message);
       if (!r.data) return setError("That recipe isn't in the book any more.");
+      if (src instanceof Error) return setError(src.message);
+      setSources(src);
       setChapters((ch.data ?? []) as Chapter[]);
       setRecipe(r.data as RecipeRow);
     })();
@@ -59,7 +66,7 @@ export function Component() {
 
   return (
     <RatingsProvider>
-      <EditRecipe recipe={recipe} chapters={chapters} />
+      <EditRecipe recipe={recipe} chapters={chapters} sources={sources} />
     </RatingsProvider>
   );
 }
@@ -142,11 +149,14 @@ function move<T>(list: T[], from: number, to: number): T[] {
   return out;
 }
 
-function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter[] }) {
+function EditRecipe({ recipe, chapters, sources }: { recipe: RecipeRow; chapters: Chapter[]; sources: SourceRow[] }) {
   const navigate = useNavigate();
   const [d, setD] = useState<Draft>(() => draftFrom(recipe, chapters));
   const initial = useMemo(() => JSON.stringify(toRow(draftFrom(recipe, chapters))), [recipe, chapters]);
-  const dirty = JSON.stringify(toRow(d)) !== initial;
+  const [source, setSource] = useState<SourceDraft>(() => draftOf(mainSource(sources)));
+  const sourceWas = draftOf(mainSource(sources));
+  const sourceDirty = source.name.trim() !== sourceWas.name || source.link.trim() !== sourceWas.link;
+  const dirty = JSON.stringify(toRow(d)) !== initial || sourceDirty;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -184,10 +194,17 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
     }
     const row = toRow(d);
     if (!row.title) return setError("The recipe needs a title.");
+    if (sourceDirty && linkProblem(source.link)) return document.getElementById("source-link")?.focus();
     // A new origin: the old fun fact goes, and a new one is looked up after saving.
     const newOrigin = row.origin_country !== (recipe.origin_country ?? null) || row.origin_label !== (recipe.origin_label ?? null);
     setSaving(true);
     setError(null);
+    try {
+      if (sourceDirty) await saveSource(recipe.id, source);
+    } catch (e) {
+      setSaving(false);
+      return setError(`Couldn't save where it's from: ${(e as Error).message}`);
+    }
     // .select().single() fails if no row was updated, e.g. when not allowed.
     const { error } = await supabase
       .from("recipes")
@@ -209,7 +226,18 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
       setConfirmBanish(false);
       return setError("The recipe needs a title.");
     }
+    if (sourceDirty && linkProblem(source.link)) {
+      setConfirmBanish(false);
+      return document.getElementById("source-link")?.focus();
+    }
     setBanishing(true);
+    try {
+      if (sourceDirty) await saveSource(recipe.id, source);
+    } catch (e) {
+      setBanishing(false);
+      setConfirmBanish(false);
+      return setError(`Couldn't save where it's from: ${(e as Error).message}`);
+    }
     const { data: auth } = await supabase.auth.getUser();
     const { error } = await supabase
       .from("recipes")
@@ -379,6 +407,11 @@ function EditRecipe({ recipe, chapters }: { recipe: RecipeRow; chapters: Chapter
           onClick={() => set("steps", [...d.steps, keyed({ n: d.steps.length + 1, text: "", timer_sec: null })])}>
           + Add step
         </button>
+      </Section>
+
+      {/* Credit */}
+      <Section title="Where's it from?">
+        <SourceFields value={source} onChange={setSource} hint="A small credit under the recipe's steps. Leave both empty for the family's own recipes." />
       </Section>
 
       {/* Notes */}

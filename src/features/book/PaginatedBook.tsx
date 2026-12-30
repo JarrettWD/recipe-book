@@ -4,7 +4,6 @@ import { FlipBook, type BookSpec, type FlipBookHandle } from "./FlipBook";
 import { BlockView, INGREDIENT_GRID, IngredientRow, PaperPage } from "./PageBlocks";
 import { allBlocks, blockKey, colIngKey, paginate, type BookPage } from "./paginate";
 import { ContentsNavContext, type ContentsNav } from "./Contents";
-import { SourceLine } from "./SourceLine";
 import { useMeasureKey } from "../measure/store";
 
 export interface PaginatedBookHandle {
@@ -171,11 +170,8 @@ export const PaginatedBook = forwardRef<PaginatedBookHandle, Props>(function Pag
       const p = pages![i];
       const recipe = recipes[p.recipeIndex];
       const blank = p.blocks.length === 1 && p.blocks[0].kind === "blank";
-      // The credit goes at the foot of the recipe's last page (a blank page after it doesn't count).
-      const next = pages![i + 1];
-      const last = !blank && (next?.recipeIndex !== p.recipeIndex || next.blocks[0]?.kind === "blank");
       return (
-        <PaperPage pageNumber={blank ? null : i + 1} foot={last && <SourceLine recipe={recipe} />}>
+        <PaperPage pageNumber={blank ? null : i + 1}>
           {p.blocks.map((b) => (
             <BlockView key={blockKey(p.recipeIndex, b)} block={b} recipe={recipe} />
           ))}

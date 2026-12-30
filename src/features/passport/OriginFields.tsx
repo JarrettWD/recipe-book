@@ -14,7 +14,7 @@ export function OriginFields({ country, label, onChange }: {
   }
   return (
     <fieldset className="space-y-3">
-      <legend className="text-xl font-semibold">Where it's from</legend>
+      <legend className="text-xl font-semibold">Which country is the dish from?</legend>
       <p className="text-sm text-ink-soft">For the cooking passport. For a fusion or home dish, pick the closest honest origin.</p>
       <div>
         <label htmlFor="origin-country" className="label">Country</label>

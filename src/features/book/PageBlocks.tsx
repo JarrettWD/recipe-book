@@ -9,6 +9,7 @@ import { FamilyRatings } from "../ratings/FamilyRatings";
 import { GoesWellWith } from "../pairings/GoesWellWith";
 import { EditLink } from "./EditLink";
 import { RecipePhoto } from "./RecipePhoto";
+import { SourceLine } from "./SourceLine";
 import { AllergyWarning } from "../tastes/TasteBits";
 import { OriginBadge, WeMadeItButton } from "../passport/Origin";
 import { ContentsLine, ContentsTitle } from "./Contents";
@@ -67,6 +68,12 @@ export function BlockView({ block, recipe }: { block: Block; recipe: BookRecipe 
       );
     case "step":
       return <StepRow recipe={recipe} i={block.i} />;
+    case "source":
+      return (
+        <div className="flow-root pt-1 empty:hidden">
+          <SourceLine recipe={recipe} />
+        </div>
+      );
     case "notesHeading":
       return (
         <div className={block.continued ? "pt-3" : "pt-7"}>
@@ -241,24 +248,17 @@ export function PaperPage({
   pageNumber,
   children,
   contentRef,
-  foot,
 }: {
   pageNumber: number | null;
   children?: React.ReactNode;
   contentRef?: React.Ref<HTMLDivElement>;
-  /** Small print beside the page number (where the recipe came from). It takes no room from the page. */
-  foot?: React.ReactNode;
 }) {
   return (
     <div className="paper flex h-full flex-col overflow-hidden px-8 pt-7 pb-2">
       <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {children}
       </div>
-      <div className="grid h-8 shrink-0 grid-cols-[1fr_auto_1fr] gap-2 text-sm text-ink-soft">
-        {/* The links are taller than this strip, so they're easy to tap: they reach into the page's edge. */}
-        <div className="-mt-1 -mb-2 flex h-11 items-center">{foot}</div>
-        <p className="pt-2 text-center font-display">{pageNumber != null ? `— ${pageNumber} —` : ""}</p>
-      </div>
+      <p className="h-8 shrink-0 pt-2 text-center font-display text-sm text-ink-soft">{pageNumber != null ? `— ${pageNumber} —` : ""}</p>
     </div>
   );
 }

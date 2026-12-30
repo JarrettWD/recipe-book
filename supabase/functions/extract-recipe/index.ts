@@ -146,10 +146,22 @@ function chapterChoices(names: string[]): string {
   return lines.join("\n");
 }
 const MAX_PASTE_CHARS = 30_000;
+
+// Where pasted text or photos came from, for the credit line. (A link is its own source.)
+const SOURCE_FIELDS = { source_name: nullableString, source_url: nullableString };
+const TEXT_SCHEMA = {
+  ...RECIPE_SCHEMA,
+  required: [...RECIPE_SCHEMA.required, "source_name", "source_url"],
+  properties: { ...RECIPE_SCHEMA.properties, ...SOURCE_FIELDS },
+};
+const sourceRule = (shown: string) => `- source_name: the website, blog, channel, cookbook or magazine this recipe was published in, only when ${shown} (a site's name or logo, a page header or footer, "Recipe from ..."), written the way it writes its own name. If only a web address shows, use null. A family member or friend ("Love, Grandma") is not a source, and neither is a shop, a brand of ingredient, or an app or social network used to share or view it. null when nothing shows it: never work it out from the dish or the writing style.
+- source_url: the recipe's own web address, or its website's, copied exactly as shown (e.g. "smittenkitchen.com/pie"). Never complete it or guess the rest. Not links to shops, social media, videos or other recipes. null when none shows.
+- Don't repeat the source_name or source_url in the notes.
+`;
 const TEXT_PROMPT = SYSTEM_PROMPT
   .replace("You turn recipe web pages into", "You turn recipes pasted as plain text (a video description, an email, a text message) into")
-  .replace("- Method: rewrite", `- If the text says who the recipe is from ("Love, Grandma", a channel or author name), make the first line of notes "From Grandma." (or whoever it is). Ignore greetings, chat, adverts and links.
-- Method: rewrite`);
+  .replace("- Method: rewrite", `- If the text says which person the recipe is from ("Love, Grandma", an author's name), make the first line of notes "From Grandma." (or whoever it is). Ignore greetings, chat, adverts and links.
+${sourceRule("the text says so")}- Method: rewrite`);
 const TEXT_FAMILY_PROMPT = TEXT_PROMPT.replace(
   /- Method: rewrite[^\n]*\n/,
   `- Method: this is the family's own recipe, so keep it faithful. Use the writer's own words; only tidy them into clear numbered steps, fix obvious spelling slips, and finish half-sentences only where the meaning is plain. Don't add steps, tips, temperatures or times that aren't written. Number steps from 1.
@@ -230,6 +242,13 @@ ${PICTURE_ONLY_RULE}
   Mark only real doubts about reading the page — not things you are confident about, and not whether the recipe itself is sensible. Mark each doubt once, on the ingredient or step it belongs to.
 ${ORIGIN_RULE}
 - If the photos don't show a recipe, set is_recipe to false and leave the lists empty.`;
+
+const PHOTO_SOURCE_SCHEMA = {
+  ...PHOTO_SCHEMA,
+  required: [...PHOTO_SCHEMA.required, "source_name", "source_url"],
+  properties: { ...PHOTO_SCHEMA.properties, ...SOURCE_FIELDS },
+};
+const PHOTO_SOURCE_PROMPT = PHOTO_PROMPT.replace("- timer_sec:", `${sourceRule("the photos show it")}- timer_sec:`);
 
 // ───────────── PDFs (text or scanned; one recipe or a whole family book) ─────────────
 // Two steps: "find" lists the recipes (pages, credit, dish photo), then "read" reads one recipe at a
@@ -672,7 +691,7 @@ Deno.serve(async (req) => {
       const intro = paths.length === 1
         ? "Here is a photo of a recipe."
         : `Here are ${paths.length} photos of one recipe, in order.`;
-      const { out } = await ask(client, PHOTO_PROMPT, PHOTO_SCHEMA, "high", [
+      const { out } = await ask(client, PHOTO_SOURCE_PROMPT, PHOTO_SOURCE_SCHEMA, "high", [
         ...images,
         { type: "text", text: `${chapterLine}\n${intro} Read it and return the recipe.` },
       ], "photo");
@@ -743,7 +762,7 @@ Deno.serve(async (req) => {
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (text.length < 20) throw new HttpError(400, "Paste the whole recipe first: its ingredients and how to make it.");
       if (text.length > MAX_PASTE_CHARS) throw new HttpError(413, "That's too much text for one recipe. Paste just the recipe part.");
-      const { out } = await ask(client, body.family ? TEXT_FAMILY_PROMPT : TEXT_PROMPT, RECIPE_SCHEMA, "medium",
+      const { out } = await ask(client, body.family ? TEXT_FAMILY_PROMPT : TEXT_PROMPT, TEXT_SCHEMA, "medium",
         `${chapterLine}\nBelow is the pasted text. Find the recipe in it.\n\n${wrap("pasted_text", text)}`, "text");
       tidy(out, chapterNames);
       out.extraction_method = "text";
@@ -1036,6 +1055,9 @@ function tidy(out: Record<string, unknown>, chapterNames: string[]) {
     }
     if (out.suggested_chapter && !chapterNames.includes(out.suggested_chapter as string)) {
       out.suggested_chapter = null;
+    }
+    for (const k of ["source_name", "source_url"]) {
+      if (k in out) out[k] = (typeof out[k] === "string" && (out[k] as string).trim().slice(0, k === "source_name" ? 80 : 500)) || null;
     }
     // Only a country the app knows; the label falls back to its name.
     const country = countryByCode(typeof out.origin_country === "string" ? out.origin_country.trim() : null);

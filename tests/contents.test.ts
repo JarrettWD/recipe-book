@@ -57,3 +57,14 @@ test("a chapter's opener: its own page first, a long list flows on, and it alway
   assert.deepEqual(kinds(opener("empty"), "single"), [3]); // title, heading, "No recipes yet"
   assert.deepEqual(kinds(opener("empty"), "spread"), [1, 2]);
 });
+
+test("the credit sits right under the last step, on the same page, and takes no block when there's none", () => {
+  const r = { ...recipe("r"), ingredients: [{ item: "x" }], steps: Array.from({ length: 7 }, (_, i) => ({ n: i + 1, text: "s" })) } as unknown as BookRecipe;
+  for (const mode of ["single", "spread"] as const) for (let available = 200; available < 700; available += 7) {
+    const pages = paginate([r], (k) => (k.endsWith(":source") ? 36 : 50), available, mode, 1);
+    const page = pages.find((p) => p.blocks.some((b) => b.kind === "source"))!.blocks;
+    const at = page.findIndex((b) => b.kind === "source");
+    assert.deepEqual(page[at - 1], { kind: "step", i: 6 });
+    assert.ok(!paginate([r], (k) => (k.endsWith(":source") ? 0 : 50), available, mode, 1).some((p) => p.blocks.some((b) => b.kind === "source")));
+  }
+});

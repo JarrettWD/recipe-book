@@ -108,6 +108,9 @@ function Recipe({ recipe, pageNumber, showCookButton, wideIngredients }: Props) 
             </li>
           ))}
         </ol>
+        <div className="mt-2 empty:hidden">
+          <SourceLine recipe={recipe} />
+        </div>
       </section>
 
       {/* Family notes */}
@@ -144,9 +147,6 @@ function Recipe({ recipe, pageNumber, showCookButton, wideIngredients }: Props) 
       </div>
 
       <p className="mt-auto pt-6 text-center font-display text-sm text-ink-soft">— {pageNumber} —</p>
-      <div className="flex justify-center text-sm text-ink-soft empty:hidden">
-        <SourceLine recipe={recipe} />
-      </div>
     </article>
   );
 }

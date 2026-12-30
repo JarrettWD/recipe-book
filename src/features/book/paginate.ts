@@ -13,6 +13,8 @@ export type Block =
   | { kind: "ingCols"; cols: [number[], number[]]; height: number }
   | { kind: "methodHeading"; continued: boolean }
   | { kind: "step"; i: number }
+  /** Where the recipe came from, right under the last step. Empty (no height) for the family's own recipes. */
+  | { kind: "source" }
   /** Family notes come in pieces so long notes can run onto the next page: the top of the box with
    *  its heading, one block per note line, and the bottom edge that closes the box on each page. */
   | { kind: "notesHeading"; continued: boolean }
@@ -102,6 +104,7 @@ export function allBlocks(r: BookRecipe): Block[] {
     { kind: "methodHeading", continued: false },
     { kind: "methodHeading", continued: true },
     ...r.steps.map((_, i) => ({ kind: "step", i }) as Block),
+    { kind: "source" },
     { kind: "notesHeading", continued: false },
     { kind: "notesHeading", continued: true },
     ...noteItems(r).map((_, i) => ({ kind: "noteLine", i }) as Block),
@@ -118,7 +121,7 @@ export function allBlocks(r: BookRecipe): Block[] {
  *   With ingColumns = 2 they fill the left column, then the right ("newspaper" order); when the rest
  *   all fits, the two columns are balanced to end at about the same height.
  * - The method starts on page 2 when the ingredients fit on page 1; otherwise it flows on beneath
- *   the continued ingredients. Family notes follow it (continuing onto the next page when long),
+ *   the continued ingredients. The credit goes under the last step. Family notes follow it (continuing onto the next page when long),
  *   then "Goes well with", family ratings and the cook button.
  * - With ingColumns = 2 each recipe is laid out both ways and keeps whichever needs fewer
  *   spreads (two columns on a tie), so narrow wide-screens aren't punished by skinny columns.
@@ -274,17 +277,24 @@ export function paginate(
     // starts on the next page (the classic ingredients-left / method-right spread). If they ran
     // onto a continued page, the method follows straight on beneath them when there's room,
     // like a real cookbook.
-    const firstStep: Block[] = r.steps.length ? [{ kind: "methodHeading", continued: false }, { kind: "step", i: 0 }] : [];
+    // The credit stays on the page with the last step.
+    const source: Block = { kind: "source" };
+    const withSource = (i: number): Block[] => (i === r.steps.length - 1 ? [source] : []);
+    const firstStep: Block[] = r.steps.length ? [{ kind: "methodHeading", continued: false }, { kind: "step", i: 0 }, ...withSource(0)] : [];
     if (pages.length === 0 || !fits(...firstStep)) newPage();
     r.steps.forEach((_, i) => {
       const step: Block = { kind: "step", i };
       if (i === 0) {
         add({ kind: "methodHeading", continued: false });
-      } else if (!fits(step)) {
+      } else if (!fits(step, ...withSource(i))) {
         newPage(running, { kind: "methodHeading", continued: true });
       }
       add(step);
     });
+    if (h(source) > 0) {
+      if (!fits(source)) newPage(running);
+      add(source);
+    }
     // Family notes follow the method and run onto the next page when they're long, like the
     // ingredients and method do. Every page's part of the box is closed with its own bottom edge,
     // so room for that edge is kept before each line.

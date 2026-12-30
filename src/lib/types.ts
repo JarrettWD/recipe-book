@@ -36,15 +36,20 @@ export interface Extraction {
   /** Photos only: fields Claude wasn't sure it read correctly, e.g. { field: "ingredients.2.qty", note: "Could be 1/2 or 1/4" }
    *  (lists count from 0). */
   uncertain?: { field: string; note: string }[];
+  /** Pasted text and photos only: the blog, cookbook or magazine and web address they show */
+  source_name?: string | null;
+  source_url?: string | null;
 }
 
-/** Where a recipe came from: a link, or the photos of the original card (in the recipe-sources bucket). */
+/** Where a recipe came from: a link and/or a name, or the photos of the original card (in the recipe-sources bucket). */
 export interface RecipeSource {
   kind: "url" | "photo" | "pdf";
   url: string | null;
   storage_path: string | null;
   /** Photos: "1/2", "2/2" … (their order) */
   page_range: string | null;
+  /** The credit's own name, when it has one (otherwise the site's name is shown) */
+  source_name?: string | null;
 }
 
 export interface Chapter {

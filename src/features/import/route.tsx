@@ -14,6 +14,8 @@ import { askOrigin } from "../passport/api";
 import { tidyExtraction, tidyIngredients } from "../../lib/units";
 import { takeShared } from "../../lib/shared";
 import { cleanWeeknightTags } from "../../lib/weeknight";
+import { sourceRow } from "../../lib/recipeSource";
+import { credits } from "../../lib/sourceSite";
 
 const FAMILY_KEY = "recipe-import-family";
 
@@ -30,7 +32,11 @@ type PhotoJob =
   | { kind: "failed"; message: string; details: string };
 
 /** What the review form is showing: from a link, from pasted text, or from photos. */
-type Origin = { kind: "url"; url: string } | { kind: "text"; text: string; family: boolean } | { kind: "photo"; scans: Scan[] };
+type Origin =
+  | { kind: "url"; url: string }
+  /** `link`: the page that couldn't be read, which this was pasted or photographed from */
+  | { kind: "text"; text: string; family: boolean; link: string }
+  | { kind: "photo"; scans: Scan[]; family: boolean; link: string };
 
 /** Why a link or pasted text couldn't be read. */
 interface ReadProblem {
@@ -68,6 +74,9 @@ export function Component() {
   const [url, setUrl] = useState("");
   const [status, setStatus] = useState<"idle" | "reading" | "reading-text" | "saving">("idle");
   const [linkProblem, setLinkProblem] = useState<ReadProblem | null>(null);
+  /** The last link that couldn't be read, and that link once it's carried over to pasted text or photos */
+  const [failedLink, setFailedLink] = useState("");
+  const [carried, setCarried] = useState("");
   const [pasted, setPasted] = useState("");
   const [textProblem, setTextProblem] = useState<ReadProblem | null>(null);
   const pasteBox = useRef<HTMLTextAreaElement>(null);
@@ -202,10 +211,14 @@ export function Component() {
     setLinkProblem(null);
     setTextProblem(null);
     setExtraction(null);
+    setCarried("");
     setStatus("reading");
     const { data, problem } = await extract({ url: link.trim() });
     setStatus("idle");
-    if (problem) setLinkProblem(problem);
+    if (problem) {
+      setLinkProblem(problem);
+      setFailedLink(link.trim());
+    }
     if (data) showReview(data, { kind: "url", url: link.trim() });
   }
 
@@ -226,15 +239,23 @@ export function Component() {
     const { data, problem } = await extract({ text, family });
     setStatus("idle");
     if (problem) setTextProblem(problem);
-    if (data) showReview(data, { kind: "text", text, family });
+    if (data) showReview(data, { kind: "text", text, family, link: carried });
+  }
+
+  /** From a link that couldn't be read: its page stays the recipe's source. It isn't the family's own, whatever was ticked last time. */
+  function carryLink() {
+    setCarried(failedLink);
+    setFamilyState(false);
   }
 
   function goToPaste() {
+    carryLink();
     pasteBox.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     pasteBox.current?.focus({ preventScroll: true });
   }
 
   function goToPhotos() {
+    carryLink();
     photoSection.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     choosePhotos.current?.focus({ preventScroll: true });
   }
@@ -277,7 +298,7 @@ export function Component() {
       const { extraction: data, ms } = await readRecipeFromPhotos(scans, log);
       console.info(`Recipe read from ${scans.length} photo(s): ${log.join(" | ")} | reading the recipe ${(ms / 1000).toFixed(1)} s`);
       setJob({ kind: "idle" });
-      showReview(data, { kind: "photo", scans });
+      showReview(data, { kind: "photo", scans, family, link: carried });
     } catch (e) {
       const err = e instanceof PhotoError ? e : new PhotoError(String((e as Error)?.message ?? e));
       setJob({ kind: "failed", message: err.message, details: err.details });
@@ -316,7 +337,8 @@ export function Component() {
     }
     if (draft.origin_country) void askOrigin(recipe.id, "fact"); // its fun fact, in the background
     // Keep where it came from: the link (and its video), or every photo of the original card (in order).
-    // Pasted text has no original to link to.
+    // Pasted text and photos also have the credit from "Where's it from?".
+    const credit = draft.source && sourceRow(draft.source);
     const rows: Record<string, unknown>[] =
       origin.kind === "url"
         ? [{
@@ -338,11 +360,12 @@ export function Component() {
             raw_extraction: i === 0 ? extraction : null,
             confidence: extraction.uncertain?.length ? 0.6 : 0.85,
           }));
+    if (credit) rows.push({ recipe_id: recipe.id, ...credit });
     const { error: sourceErr } = rows.length ? await supabase.from("recipe_sources").insert(rows) : { error: null };
     setStatus("idle");
     if (sourceErr) {
       setError(
-        origin.kind === "url"
+        origin.kind !== "photo"
           ? `Recipe saved, but its source link wasn't: ${sourceErr.message}`
           : `Recipe saved, but the original photos weren't linked to it: ${sourceErr.message}`,
       );
@@ -438,6 +461,7 @@ export function Component() {
               value={pasted}
               onChange={(e) => setPasted(e.target.value)}
             />
+            {carried && <CarriedLink link={carried} onRemove={() => setCarried("")} />}
             <div className="mt-3">
               <FamilyTick checked={family} onChange={setFamily} disabled={busy} />
             </div>
@@ -484,6 +508,7 @@ export function Component() {
             Up to {MAX_SCANS} photos of one recipe — e.g. the front and back of a card, or two cookbook pages. Lay it flat
             in good light and fill the picture. Or a PDF of one recipe or a whole book, up to {MAX_PDF_MB} MB.
           </p>
+          {carried && !pdf && <CarriedLink link={carried} onRemove={() => setCarried("")} />}
           {!pdf && (
             <div className="mt-3">
               <FamilyTick checked={family} onChange={setFamily} />
@@ -541,6 +566,7 @@ export function Component() {
             sourceUrl={origin.kind === "url" ? origin.url : undefined}
             pasted={origin.kind === "text" ? origin : undefined}
             photos={origin.kind === "photo" ? origin.scans.map((s) => s.url) : undefined}
+            credit={origin.kind === "url" ? undefined : origin}
             chapters={chapters}
             saving={status === "saving"}
             onSave={save}
@@ -600,6 +626,17 @@ function Problem({ problem, onPaste, onPhotos }: { problem: ReadProblem; onPaste
         )}
       </div>
     </div>
+  );
+}
+
+/** The page a failed link import was for: it becomes the source of what's pasted or photographed next. */
+function CarriedLink({ link, onRemove }: { link: string; onRemove: () => void }) {
+  const name = credits([{ kind: "url", url: link }])[0]?.name ?? link;
+  return (
+    <p className="mt-3 flex items-center gap-2 rounded-lg border border-rule bg-paper pl-3 text-sm">
+      <span className="min-w-0 flex-1 truncate" title={link}>Source: <strong>{name}</strong></span>
+      <button type="button" className="tap grid min-w-11 place-items-center font-bold" aria-label={`Don't use ${name} as the source`} onClick={onRemove}>✕</button>
+    </p>
   );
 }
 
